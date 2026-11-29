@@ -14,6 +14,7 @@
       "name": "conformance",
       "step": "conformance",
       "os": ["ubuntu-latest", "macos-latest"],
+      "tiers": ["ci"],
       "setup": false
     }
   ]
