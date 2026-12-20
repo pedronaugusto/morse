@@ -1,4 +1,5 @@
 {
+  "site": {"description": "Terminal control sequences for Zig: writers for what a program sends, parsers for what the terminal sends back", "category": "terminal", "license": "MIT"},
   "policy": "family",
   "sources": [
     "src"
