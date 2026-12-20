@@ -6,11 +6,14 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+## [0.9.1] - 2026-12-20
+
 ### Changed
 
 - Development on preflight 0.23.1, the workflow generated for it; `site` in ci/preflight.json says what the package
   is in a release's `site.json`.
 - Development on preflight 0.21.1, the workflow generated for it. The consumer check no longer lists its packages by hand (`.packages`, gone in preflight 0.21): its build reads what a fetch of the package brings from its manifest.
+- Pins aegis 0.5.1.
 
 ## [0.9.0] - 2026-11-27
 
@@ -866,7 +869,8 @@ First release. Requires Zig 0.16.0.
   1016 reports, `Button` and `MouseEvent`, and `toCells` for converting a
   pixel report to cells.
 
-[Unreleased]: https://github.com/pedronaugusto/morse/compare/v0.9.0...HEAD
+[Unreleased]: https://github.com/pedronaugusto/morse/compare/v0.9.1...HEAD
+[0.9.1]: https://github.com/pedronaugusto/morse/compare/v0.9.0...v0.9.1
 [0.9.0]: https://github.com/pedronaugusto/morse/compare/v0.8.6...v0.9.0
 [0.8.6]: https://github.com/pedronaugusto/morse/compare/v0.8.5...v0.8.6
 [0.8.5]: https://github.com/pedronaugusto/morse/compare/v0.8.3...v0.8.5
