@@ -14,6 +14,8 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   is in a release's `site.json`.
 - Development on preflight 0.21.1, the workflow generated for it. The consumer check no longer lists its packages by hand (`.packages`, gone in preflight 0.21): its build reads what a fetch of the package brings from its manifest.
 - Pins aegis 0.5.1.
+- Development on shakedown 0.8.0, where it pinned a81b600 under `?ref=v0.7.0`, a tag shakedown never
+  had: preflight 0.23.1's release run refuses a pin that names no tag of its repository.
 
 ## [0.9.0] - 2026-11-27
 
