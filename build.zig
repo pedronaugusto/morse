@@ -148,7 +148,7 @@ pub fn dev(b: *std.Build, tools: type) void {
         },
     });
     // The build a consumer gets: nothing morse fetches for itself.
-    tools.preflight.addConsumerCheck(b, p, .{ .package = "morse", .program = p.path("ci/consumer.zig"), .packages = &.{aegis_dependency} });
+    tools.preflight.addConsumerCheck(b, p, .{ .package = "morse", .program = p.path("ci/consumer.zig") });
 }
 
 /// morse in the mode a benchmark builds in: an imported module keeps its own
