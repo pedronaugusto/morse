@@ -83,7 +83,17 @@ pub fn repeatChar(w: *Writer, count: u32) Writer.Error!void {
     try csiCount(w, count, 'b');
 }
 
-/// Moves the cursor to `row` and `col`, counting from 1 at the top-left:
+/// A cell, counting from one at the top-left. Read by `parseCursorPosition`
+/// and written by `cursorTo`, so where the terminal said the cursor was is
+/// where it can be put back.
+pub const Position = extern struct {
+    /// The row, where the topmost row is 1.
+    row: u32,
+    /// The column, where the leftmost column is 1.
+    col: u32,
+};
+
+/// Moves the cursor to a row and a column, counting from 1 at the top-left:
 /// `CSI row ; col H`.
 ///
 /// An absolute move depends on nothing that came before it, which is why this
@@ -91,8 +101,8 @@ pub fn repeatChar(w: *Writer, count: u32) Writer.Error!void {
 /// the cursor is. Coordinates past the edge are clamped by the terminal
 /// without a word, so an answer to where the cursor then sits has to be asked
 /// for rather than assumed. A 0 is written as given and read as 1.
-pub fn cursorTo(w: *Writer, row: u32, col: u32) Writer.Error!void {
-    try csi2(w, row, col, 'H');
+pub fn cursorTo(w: *Writer, to: Position) Writer.Error!void {
+    try csi2(w, to.row, to.col, 'H');
 }
 
 /// Moves the cursor up `n` rows in the same column: `CSI n A`. Stops at the
@@ -213,8 +223,8 @@ pub const ClearScreen = enum(u8) {
 /// Erases part of the screen, ED: `CSI what J`.
 ///
 /// `clearScreen(.all)` does not move the cursor, which is why the usual pair
-/// is `clearScreen(.all)` followed by `cursorTo(1, 1)`: clearing alone leaves
-/// the next write wherever the last one ended.
+/// is `clearScreen(.all)` followed by a `cursorTo` the top-left: clearing
+/// alone leaves the next write wherever the last one ended.
 pub fn clearScreen(w: *Writer, what: ClearScreen) Writer.Error!void {
     try csi1(w, @backingInt(what), 'J');
 }
@@ -318,8 +328,8 @@ pub const cost = struct {
     }
 
     /// `cursorTo`.
-    pub fn cursorTo(row: u32, col: u32) usize {
-        return seq.count(csi2, .{ row, col, 'H' });
+    pub fn cursorTo(to: Position) usize {
+        return seq.count(csi2, .{ to.row, to.col, 'H' });
     }
 
     /// `cursorUp`.
@@ -432,8 +442,8 @@ test "cursorTo counts rows and columns from 1 at the top-left" {
     var out: Writer.Allocating = .init(std.testing.allocator);
     defer out.deinit();
 
-    try cursorTo(&out.writer, 1, 1);
-    try cursorTo(&out.writer, 24, 80);
+    try cursorTo(&out.writer, .{ .row = 1, .col = 1 });
+    try cursorTo(&out.writer, .{ .row = 24, .col = 80 });
     try std.testing.expectEqualStrings("\x1b[1;1H\x1b[24;80H", out.written());
 }
 
@@ -521,7 +531,7 @@ test "a count is written as given up to the largest, and a position even at zero
     defer out.deinit();
 
     try cursorRight(&out.writer, 4294967295);
-    try cursorTo(&out.writer, 0, 4294967295);
+    try cursorTo(&out.writer, .{ .row = 0, .col = 4294967295 });
     try std.testing.expectEqualStrings(
         "\x1b[4294967295C\x1b[0;4294967295H",
         out.written(),
@@ -535,7 +545,7 @@ test "a frame composes with nothing between the sequences" {
 
     try cursorSave(w);
     try scrollRegion(w, 2, 23);
-    try cursorTo(w, 1, 1);
+    try cursorTo(w, .{ .row = 1, .col = 1 });
     try clearScreen(w, .all);
     try cursorDown(w, 3);
     try cursorColumn(w, 10);
@@ -551,7 +561,7 @@ test "a frame composes with nothing between the sequences" {
 test "a writer with no room left reports the failure" {
     var buffer: [4]u8 = undefined;
     var w: Writer = .fixed(&buffer);
-    try std.testing.expectError(error.WriteFailed, cursorTo(&w, 24, 80));
+    try std.testing.expectError(error.WriteFailed, cursorTo(&w, .{ .row = 24, .col = 80 }));
 }
 
 test "cursorRow writes the vertical position absolute" {
@@ -664,13 +674,6 @@ test "every cost is the length its writer writes, on random arguments" {
         .{ .write = eraseChars, .count = cost.eraseChars },
         .{ .write = deleteLines, .count = cost.deleteLines },
     };
-    const two = [_]struct {
-        write: *const fn (*Writer, u32, u32) Writer.Error!void,
-        count: *const fn (u32, u32) usize,
-    }{
-        .{ .write = cursorTo, .count = cost.cursorTo },
-        .{ .write = scrollRegion, .count = cost.scrollRegion },
-    };
 
     var buffer: [64]u8 = undefined;
     var prng: std.Random.DefaultPrng = .init(0xc0575);
@@ -683,11 +686,12 @@ test "every cost is the length its writer writes, on random arguments" {
             try case.write(&w, a);
             try std.testing.expectEqual(w.buffered().len, case.count(a));
         }
-        for (two) |case| {
-            var w: Writer = .fixed(&buffer);
-            try case.write(&w, a, b);
-            try std.testing.expectEqual(w.buffered().len, case.count(a, b));
-        }
+        var moved: Writer = .fixed(&buffer);
+        try cursorTo(&moved, .{ .row = a, .col = b });
+        try std.testing.expectEqual(moved.buffered().len, cost.cursorTo(.{ .row = a, .col = b }));
+        var region: Writer = .fixed(&buffer);
+        try scrollRegion(&region, a, b);
+        try std.testing.expectEqual(region.buffered().len, cost.scrollRegion(a, b));
     }
 
     const none = [_]struct {

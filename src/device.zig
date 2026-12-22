@@ -676,9 +676,8 @@ pub const WindowSize = struct {
 
 /// Reads a window size report: `CSI code ; height ; width t`.
 ///
-/// Height before width, which is the order xterm chose and the opposite of
-/// the order `cursorTo` takes -- a reply saying `24 ; 80` is 24 rows of 80
-/// columns.
+/// Height before width, which is the order xterm chose: a reply saying
+/// `24 ; 80` is 24 rows of 80 columns.
 ///
 /// Returns null for anything else, a code this package does not name
 /// included. The one-parameter window reports -- `CSI 1 t` for the window

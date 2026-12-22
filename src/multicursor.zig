@@ -26,6 +26,7 @@ const std = @import("std");
 const seq = @import("seq.zig");
 const style = @import("style.zig");
 
+const Position = @import("cursor.zig").Position;
 const Writer = std.Io.Writer;
 
 /// A colour given directly, as `setStyle` takes one.
@@ -62,15 +63,6 @@ pub const ExtraCursorShape = enum(u8) {
     main = 29,
 };
 
-/// A cell, counting from one at the top-left. The wire order is `row:col`,
-/// which is why the protocol calls them `y` and `x`.
-pub const CursorCell = extern struct {
-    /// The row, where the topmost row is 1.
-    row: u32,
-    /// The column, where the leftmost column is 1.
-    col: u32,
-};
-
 /// A rectangle of cells, both corners included, counting from one.
 pub const CursorRect = extern struct {
     /// The topmost row.
@@ -87,8 +79,9 @@ pub const CursorRect = extern struct {
 pub const CursorSpan = union(enum) {
     /// Type 0: wherever the main cursor is, with no co-ordinates.
     main_cursor,
-    /// Type 2: a list of cells.
-    cells: []const CursorCell,
+    /// Type 2: a list of cells. The wire order is `row:col`, which is why the
+    /// protocol calls them `y` and `x`.
+    cells: []const Position,
     /// Type 4: a list of rectangles. An empty list is the whole screen,
     /// which is how every extra cursor is cleared at once.
     rects: []const CursorRect,
@@ -365,7 +358,7 @@ pub const ExtraCursorAt = struct {
         /// Type 0: wherever the main cursor is.
         main_cursor,
         /// Type 2: one cell.
-        cell: CursorCell,
+        cell: Position,
         /// Type 4: one rectangle.
         rect: CursorRect,
     };
@@ -751,11 +744,11 @@ test "parseExtraCursors flattens a block naming several cells" {
 
     const first = cursors.next().?;
     try std.testing.expectEqual(ExtraCursorShape.block, first.shape);
-    try std.testing.expectEqual(CursorCell{ .row = 7, .col = 1 }, first.where.cell);
+    try std.testing.expectEqual(Position{ .row = 7, .col = 1 }, first.where.cell);
 
     const second = cursors.next().?;
     try std.testing.expectEqual(ExtraCursorShape.block, second.shape);
-    try std.testing.expectEqual(CursorCell{ .row = 7, .col = 3 }, second.where.cell);
+    try std.testing.expectEqual(Position{ .row = 7, .col = 3 }, second.where.cell);
 
     try std.testing.expect(cursors.next() == null);
 }
@@ -769,7 +762,7 @@ test "parseExtraCursors reads every co-ordinate type" {
 
     const cell = cursors.next().?;
     try std.testing.expectEqual(ExtraCursorShape.beam, cell.shape);
-    try std.testing.expectEqual(CursorCell{ .row = 4, .col = 5 }, cell.where.cell);
+    try std.testing.expectEqual(Position{ .row = 4, .col = 5 }, cell.where.cell);
 
     const rect = cursors.next().?;
     try std.testing.expectEqual(ExtraCursorShape.underline, rect.shape);
@@ -785,7 +778,7 @@ test "parseExtraCursors drops co-ordinates that do not make a whole place" {
     // An odd co-ordinate for a cell list, and three for a rectangle: both
     // tails are ignored, as the protocol requires of a terminal.
     var cells = parseExtraCursors("\x1b[>100;1:2:7:1:9 q").?.iterator();
-    try std.testing.expectEqual(CursorCell{ .row = 7, .col = 1 }, cells.next().?.where.cell);
+    try std.testing.expectEqual(Position{ .row = 7, .col = 1 }, cells.next().?.where.cell);
     try std.testing.expect(cells.next() == null);
 
     var rects = parseExtraCursors("\x1b[>100;1:4:1:1:2:2:3:3:3 q").?.iterator();
@@ -819,7 +812,7 @@ test "the writer and the reader agree on the order of every co-ordinate" {
     // coming back -- so this is not a byte round trip. It is the round trip
     // that matters: what the writer put at a place is what the reader finds
     // there.
-    const cells = [_]CursorCell{ .{ .row = 1, .col = 1 }, .{ .row = 40, .col = 120 } };
+    const cells = [_]Position{ .{ .row = 1, .col = 1 }, .{ .row = 40, .col = 120 } };
     const rects = [_]CursorRect{.{ .top = 2, .left = 3, .bottom = 4, .right = 5 }};
     const shapes = [_]ExtraCursorShape{ .none, .block, .beam, .underline, .main };
     const spans = [_]CursorSpan{ .main_cursor, .{ .cells = &cells }, .{ .rects = &rects } };

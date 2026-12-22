@@ -62,7 +62,7 @@ pub fn main(init: std.process.Init) !void {
     const heading: morse.Style = .{ .bold = true, .fg = .ansi(.cyan) };
     const body: morse.Style = .{ .fg = .ansi(.cyan) };
     try morse.clearScreen(w, .all);
-    try morse.cursorTo(w, 1, 1);
+    try morse.cursorTo(w, .{ .row = 1, .col = 1 });
     try morse.setStyle(w, heading);
     try w.writeAll("morse");
     try morse.diffStyle(w, heading, body);
@@ -71,14 +71,14 @@ pub fn main(init: std.process.Init) !void {
 
     // A rule under it, written as one glyph and a repeat count rather than
     // as thirty glyphs.
-    try morse.cursorTo(w, 2, 1);
+    try morse.cursorTo(w, .{ .row = 2, .col = 1 });
     try w.writeAll("\u{2500}");
     try morse.repeatChar(w, 29);
 
     // A heading drawn two cells tall, and a footnote marker drawn half size
     // at the top of its cell. Terminals without the protocol draw both at
     // the usual size, which still reads correctly.
-    try morse.cursorTo(w, 4, 1);
+    try morse.cursorTo(w, .{ .row = 4, .col = 1 });
     try morse.textSize(w, .{ .scale = 2 }, "morse");
     try morse.textSize(w, .{ .numerator = 1, .denominator = 2 }, "1");
 
@@ -92,7 +92,7 @@ pub fn main(init: std.process.Init) !void {
         .height = morse.graphics.Pixels.fromRaw(1),
         .quiet = .silent,
     }, &pixels);
-    try morse.cursorTo(w, 6, 1);
+    try morse.cursorTo(w, .{ .row = 6, .col = 1 });
     try morse.graphics.place(w, .{
         .image = .{ .id = morse.graphics.ImageId.fromRaw(7) },
         .placement = .{ .id = morse.graphics.PlacementId.fromRaw(1), .columns = morse.graphics.Cells.fromRaw(20), .rows = morse.graphics.Cells.fromRaw(6), .z = -1, .keep_cursor = true },

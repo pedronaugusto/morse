@@ -241,8 +241,6 @@ pub const ModeState = query.ModeState;
 pub const ModeReport = query.ModeReport;
 /// Reads a DECRPM reply, or null.
 pub const parseModeReply = query.parseModeReply;
-/// A cursor position in cells, counting from one.
-pub const CursorPosition = query.CursorPosition;
 /// Reads a cursor position report, or null.
 pub const parseCursorPosition = query.parseCursorPosition;
 /// Asks where the cursor is and which page it is on, DECXCPR.
@@ -300,6 +298,9 @@ pub const toCellsAt = mouse_events.toCellsAt;
 // Cursor and screen.
 //=========================================================================
 
+/// A cell, counting from one at the top-left. Read by `parseCursorPosition`
+/// and written by `cursorTo`.
+pub const Position = cursor.Position;
 /// Moves the cursor to a row and a column, counting from one.
 pub const cursorTo = cursor.cursorTo;
 /// Moves the cursor up, stopping at the top of the screen or the region.
@@ -384,9 +385,9 @@ pub const applySgr = style.applySgr;
 // Reading sequences back.
 //=========================================================================
 
-/// One control sequence, `CSI ... final`, framed.
 /// A framed or copied byte count.
 pub const ByteCount = framing.ByteCount;
+/// One control sequence, `CSI ... final`, framed.
 pub const Csi = framing.Csi;
 /// Frames the control sequence at the front of a byte stream, or null when
 /// it is not all there.
@@ -661,8 +662,6 @@ pub const iterm_part_bytes = iterm.iterm_part_bytes;
 
 /// The shape an extra cursor takes.
 pub const ExtraCursorShape = multicursor.ExtraCursorShape;
-/// A cell an extra cursor sits on, counting from one.
-pub const CursorCell = multicursor.CursorCell;
 /// A rectangle of cells, both corners included.
 pub const CursorRect = multicursor.CursorRect;
 /// Where a shape is being set: the main cursor, cells, or rectangles.
@@ -742,7 +741,7 @@ test "a frame's lengths, counted through cost, add up to what it writes" {
     const heading: Style = .{ .bold = true, .fg = .rgb(255, 128, 1) };
 
     try syncOutput.set(w, true);
-    try cursorTo(w, 12, 40);
+    try cursorTo(w, .{ .row = 12, .col = 40 });
     try setStyle(w, heading);
     try hyperlinkStart(w, "https://ziglang.org", "id=z");
     try textSize(w, .{ .scale = 2, .width = 1 }, "Z");
@@ -757,7 +756,7 @@ test "a frame's lengths, counted through cost, add up to what it writes" {
     try syncOutput.set(w, false);
 
     const counted = cost.setMode(syncOutput.number, true) +
-        cost.cursorTo(12, 40) +
+        cost.cursorTo(.{ .row = 12, .col = 40 }) +
         cost.setStyle(heading) +
         cost.hyperlinkStart("https://ziglang.org", "id=z") +
         cost.textSize(.{ .scale = 2, .width = 1 }, "Z") +
@@ -778,7 +777,7 @@ test "a frame stripped is the text it wrote" {
     defer out.deinit();
     const w = &out.writer;
     try syncOutput.set(w, true);
-    try cursorTo(w, 2, 3);
+    try cursorTo(w, .{ .row = 2, .col = 3 });
     try setStyle(w, .{ .bold = true, .fg = .rgb(1, 2, 3) });
     try w.writeAll("one ");
     try hyperlink(w, "two", "https://ziglang.org");
@@ -864,7 +863,7 @@ test "the root module re-exports what the README promises" {
     try queryWindowSize(w, .text_area_cells);
     try resizeTextArea(w, 24, 80);
 
-    try cursorTo(w, 1, 1);
+    try cursorTo(w, .{ .row = 1, .col = 1 });
     try cursorUp(w, 1);
     try cursorDown(w, 1);
     try cursorRight(w, 1);
@@ -1016,7 +1015,7 @@ test "the root module re-exports what the README promises" {
     var cursor_list: ExtraCursors = set_cursors.iterator();
     const at: ExtraCursorAt = cursor_list.next().?;
     try std.testing.expectEqual(ExtraCursorShape.block, at.shape);
-    try std.testing.expectEqual(CursorCell{ .row = 7, .col = 1 }, at.where.cell);
+    try std.testing.expectEqual(Position{ .row = 7, .col = 1 }, at.where.cell);
     const pair: ExtraCursorColors = parseExtraCursorColors("\x1b[>101;30:0;40:1 q").?;
     try std.testing.expectEqual(CursorColor.unset, pair.text);
     try std.testing.expectEqual(CursorColor.Space.special, pair.cursor.space);
@@ -1147,7 +1146,7 @@ test "the root module re-exports what the README promises" {
     const flags: KittyFlags = .{};
     const modes: Mouse = .{ .motion = .drag };
     const report: ModeReport = .{ .mode = 1, .state = .set };
-    const position: CursorPosition = .{ .row = 1, .col = 1 };
+    const position: Position = .{ .row = 1, .col = 1 };
     const paged: ExtendedCursorPosition = .{ .row = 1, .col = 1, .page = 1 };
     const ev: MouseEvent = .{ .button = .left, .x = 1, .y = 1, .press = true };
     try std.testing.expect(shape == .block and flags.bits() == 0 and modes.encoding == .sgr);

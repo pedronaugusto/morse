@@ -28,6 +28,14 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
     `PlaceholderPlacement`, `AnimationImage`, `Placement`, `Transmit`, `Place`, `DeleteTarget`, `Delete`,
     `AnimationState`, `Frame`, `Animate`, `Compose`, `Placeholder`, `placeholderRow`, `placeholderCell` and
     `PlaceholderError`.
+- **`cursorTo` takes a `Position`**: `cursorTo(w, .{ .row = r, .col = c })`, and `cost.cursorTo` the same. A row and a
+  column cannot be swapped without saying so.
+- **`Position` replaces `CursorPosition` and `CursorCell`**, one struct with the same two fields. `parseCursorPosition`
+  returns it, `Reply.cursor_position` holds it, and `CursorSpan.cells` and `ExtraCursorAt.Where.cell` name cells by it.
+
+### Fixed
+
+- The documentation comments of `ByteCount` and `Csi` sit on the names they describe.
 
 ## [0.9.1] - 2026-12-20
 

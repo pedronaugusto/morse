@@ -18,6 +18,7 @@
 const std = @import("std");
 
 const clipboard = @import("clipboard.zig");
+const cursor = @import("cursor.zig");
 const device = @import("device.zig");
 const graphics = @import("graphics.zig");
 const framing = @import("framing.zig");
@@ -57,7 +58,7 @@ pub const Reply = union(enum) {
     /// borrowed; whether it was accepted is `ok()`.
     graphics: graphics.Response,
     /// Where the cursor is (CPR).
-    cursor_position: query.CursorPosition,
+    cursor_position: cursor.Position,
     /// Where the cursor is, with its page (DECXCPR).
     extended_cursor_position: query.ExtendedCursorPosition,
     /// A capability's value, or that the terminal does not know it

@@ -218,7 +218,7 @@ test "the cursor lands where each movement said" {
     defer v.deinit();
 
     // Both count from one, and the emulator counts from zero.
-    try morse.cursorTo(v.w(), 5, 9);
+    try morse.cursorTo(v.w(), .{ .row = 5, .col = 9 });
     v.feed();
     try checkEqual(@as(usize, 8), v.cursor().x);
     try checkEqual(@as(usize, 4), v.cursor().y);
@@ -262,7 +262,7 @@ test "the cursor lands where each movement said" {
 
     // Save, move away, come back.
     try morse.cursorSave(v.w());
-    try morse.cursorTo(v.w(), 1, 1);
+    try morse.cursorTo(v.w(), .{ .row = 1, .col = 1 });
     v.feed();
     try checkEqual(@as(usize, 0), v.cursor().x);
     try checkEqual(@as(usize, 0), v.cursor().y);
@@ -277,7 +277,7 @@ test "a cursor report says where the emulator put the cursor" {
     try v.init(80, 24);
     defer v.deinit();
 
-    try morse.cursorTo(v.w(), 12, 40);
+    try morse.cursorTo(v.w(), .{ .row = 12, .col = 40 });
     try morse.requestCursorPosition(v.w());
     v.feed();
 
@@ -518,7 +518,7 @@ test "the synchronised output bracket opens and closes" {
     try checkEqual(morse.ModeState.set, try modeState(&v, morse.syncOutput.number));
 
     // A frame's worth of drawing inside the bracket, then the other half.
-    try morse.cursorTo(v.w(), 1, 1);
+    try morse.cursorTo(v.w(), .{ .row = 1, .col = 1 });
     v.feed();
     v.print("inside");
     try morse.syncOutput.set(v.w(), false);
@@ -667,7 +667,7 @@ test "superscript and subscript are not implemented by this emulator" {
 /// assertions below stand on.
 fn fillScreen(v: *Vt) !void {
     for (0..5) |row| {
-        try morse.cursorTo(v.w(), @intCast(row + 1), 1);
+        try morse.cursorTo(v.w(), .{ .row = @intCast(row + 1), .col = 1 });
         v.feed();
         v.print(switch (row) {
             0 => "AAAAA",
@@ -691,13 +691,13 @@ test "clearScreen erases what it says it erases" {
     defer v.deinit();
 
     try fillScreen(&v);
-    try morse.cursorTo(v.w(), 3, 3);
+    try morse.cursorTo(v.w(), .{ .row = 3, .col = 3 });
     try morse.clearScreen(v.w(), .to_end);
     v.feed();
     try checkScreen(&v, "AAAAA\nBBBBB\nCC");
 
     try fillScreen(&v);
-    try morse.cursorTo(v.w(), 3, 3);
+    try morse.cursorTo(v.w(), .{ .row = 3, .col = 3 });
     try morse.clearScreen(v.w(), .to_start);
     v.feed();
     try checkScreen(&v, "\n\n   CC\nDDDDD\nEEEEE");
@@ -714,19 +714,19 @@ test "clearLine erases what it says it erases" {
     defer v.deinit();
 
     try fillScreen(&v);
-    try morse.cursorTo(v.w(), 2, 3);
+    try morse.cursorTo(v.w(), .{ .row = 2, .col = 3 });
     try morse.clearLine(v.w(), .to_end);
     v.feed();
     try checkScreen(&v, "AAAAA\nBB\nCCCCC\nDDDDD\nEEEEE");
 
     try fillScreen(&v);
-    try morse.cursorTo(v.w(), 2, 3);
+    try morse.cursorTo(v.w(), .{ .row = 2, .col = 3 });
     try morse.clearLine(v.w(), .to_start);
     v.feed();
     try checkScreen(&v, "AAAAA\n   BB\nCCCCC\nDDDDD\nEEEEE");
 
     try fillScreen(&v);
-    try morse.cursorTo(v.w(), 2, 3);
+    try morse.cursorTo(v.w(), .{ .row = 2, .col = 3 });
     try morse.clearLine(v.w(), .all);
     v.feed();
     try checkScreen(&v, "AAAAA\n\nCCCCC\nDDDDD\nEEEEE");
@@ -738,31 +738,31 @@ test "insert and delete move the cells the sequences name" {
     defer v.deinit();
 
     try fillScreen(&v);
-    try morse.cursorTo(v.w(), 2, 1);
+    try morse.cursorTo(v.w(), .{ .row = 2, .col = 1 });
     try morse.insertLines(v.w(), 1);
     v.feed();
     try checkScreen(&v, "AAAAA\n\nBBBBB\nCCCCC\nDDDDD");
 
     try fillScreen(&v);
-    try morse.cursorTo(v.w(), 2, 1);
+    try morse.cursorTo(v.w(), .{ .row = 2, .col = 1 });
     try morse.deleteLines(v.w(), 2);
     v.feed();
     try checkScreen(&v, "AAAAA\nDDDDD\nEEEEE");
 
     try fillScreen(&v);
-    try morse.cursorTo(v.w(), 3, 2);
+    try morse.cursorTo(v.w(), .{ .row = 3, .col = 2 });
     try morse.insertChars(v.w(), 2);
     v.feed();
     try checkScreen(&v, "AAAAA\nBBBBB\nC  CC\nDDDDD\nEEEEE");
 
     try fillScreen(&v);
-    try morse.cursorTo(v.w(), 3, 2);
+    try morse.cursorTo(v.w(), .{ .row = 3, .col = 2 });
     try morse.deleteChars(v.w(), 2);
     v.feed();
     try checkScreen(&v, "AAAAA\nBBBBB\nCCC\nDDDDD\nEEEEE");
 
     try fillScreen(&v);
-    try morse.cursorTo(v.w(), 3, 2);
+    try morse.cursorTo(v.w(), .{ .row = 3, .col = 2 });
     try morse.eraseChars(v.w(), 3);
     v.feed();
     try checkScreen(&v, "AAAAA\nBBBBB\nC   C\nDDDDD\nEEEEE");
@@ -818,7 +818,7 @@ test "a count of zero leaves the screen and the cursor where they were" {
     };
     for (counts) |write| {
         try fillScreen(&v);
-        try morse.cursorTo(v.w(), 3, 3);
+        try morse.cursorTo(v.w(), .{ .row = 3, .col = 3 });
         v.feed();
         v.print("x");
         try write(v.w(), 0);
@@ -829,11 +829,11 @@ test "a count of zero leaves the screen and the cursor where they were" {
     }
 
     // A position of zero is the first row or column.
-    try morse.cursorTo(v.w(), 0, 0);
+    try morse.cursorTo(v.w(), .{ .row = 0, .col = 0 });
     v.feed();
     try checkEqual(@as(usize, 0), v.cursor().x);
     try checkEqual(@as(usize, 0), v.cursor().y);
-    try morse.cursorTo(v.w(), 3, 3);
+    try morse.cursorTo(v.w(), .{ .row = 3, .col = 3 });
     try morse.cursorColumn(v.w(), 0);
     try morse.cursorRow(v.w(), 0);
     v.feed();
@@ -1004,7 +1004,7 @@ test "an image is transmitted, placed and taken away" {
     try checkEqual(@as(u32, 2), image.width);
     try checkEqual(@as(u32, 2), image.height);
 
-    try morse.cursorTo(v.w(), 4, 1);
+    try morse.cursorTo(v.w(), .{ .row = 4, .col = 1 });
     try morse.graphics.place(v.w(), .{
         .image = .{ .id = morse.graphics.ImageId.fromRaw(7) },
         .placement = .{ .id = morse.graphics.PlacementId.fromRaw(1), .columns = morse.graphics.Cells.fromRaw(8), .rows = morse.graphics.Cells.fromRaw(4), .z = -1, .keep_cursor = true },
@@ -1641,7 +1641,7 @@ test "the alternate screen is a second screen" {
 
     // Mode 1049 saves the cursor rather than moving it, so a program that
     // takes the screen puts the cursor where it wants it.
-    try morse.cursorTo(v.w(), 1, 1);
+    try morse.cursorTo(v.w(), .{ .row = 1, .col = 1 });
     v.feed();
     v.print("alternate");
     try checkScreen(&v, "alternate");
@@ -2035,7 +2035,7 @@ test "strip leaves what the emulator prints" {
     try morse.setStyle(w, .{ .bold = true, .fg = .rgb(255, 128, 0), .underline = .curly, .underline_color = .ansi(.red) });
     try w.writeAll("styled\u{e9}\u{4e2d}");
     try morse.diffStyle(w, .{ .bold = true }, .{ .italic = true });
-    try morse.cursorTo(w, 3, 7);
+    try morse.cursorTo(w, .{ .row = 3, .col = 7 });
     try w.writeAll("\u{1f642}\r\n\t");
     try morse.title(w, "a title");
     try morse.hyperlink(w, "link text", "https://ziglang.org");

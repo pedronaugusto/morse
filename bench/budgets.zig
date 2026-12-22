@@ -125,13 +125,13 @@ pub const Context = struct {
         out.end = 0;
         try morse.diffStyle(&out, plain, plain);
         try expect(out.end == 0);
-        try morse.cursorTo(&out, 1, 1);
+        try morse.cursorTo(&out, .{ .row = 1, .col = 1 });
         try expect(std.mem.eql(u8, "\x1b[1;1H", out.buffered()));
         out.end = 0;
-        try morse.cursorTo(&out, 200, 300);
+        try morse.cursorTo(&out, .{ .row = 200, .col = 300 });
         try expect(std.mem.eql(u8, "\x1b[200;300H", out.buffered()));
         out.end = 0;
-        try morse.cursorTo(&out, context.numbers[0], context.numbers[3]);
+        try morse.cursorTo(&out, .{ .row = context.numbers[0], .col = context.numbers[3] });
         var formatted: [64]u8 = undefined;
         var formatter_out: Writer = .fixed(&formatted);
         try formatter_out.print("\x1b[{d};{d}H", .{ context.numbers[0], context.numbers[3] });
@@ -164,7 +164,7 @@ pub const Context = struct {
     pub fn cursorMove(context: *Context, units: u64) WorkloadError!void {
         for (0..units) |_| {
             var out: Writer = .fixed(context.buffer[0..32]);
-            try morse.cursorTo(&out, 200, 300);
+            try morse.cursorTo(&out, .{ .row = 200, .col = 300 });
             std.mem.doNotOptimizeAway(out.buffered().len);
         }
     }
@@ -174,7 +174,7 @@ pub const Context = struct {
             var out: Writer = .fixed(context.buffer[0..32]);
             var i: usize = 0;
             while (i < context.numbers.len) : (i += 2) {
-                try morse.cursorTo(&out, context.numbers[i], context.numbers[i + 1]);
+                try morse.cursorTo(&out, .{ .row = context.numbers[i], .col = context.numbers[i + 1] });
                 out.end = 0;
             }
             std.mem.doNotOptimizeAway(out.end);

@@ -9,8 +9,10 @@
 //! and that silence is also an answer, is the caller's to arrange.
 
 const std = @import("std");
+const cursor = @import("cursor.zig");
 const seq = @import("seq.zig");
 
+const Position = cursor.Position;
 const Writer = std.Io.Writer;
 
 /// Asks whether a DEC private mode is set, DECRQM: `CSI ? mode $ p`.
@@ -97,14 +99,6 @@ pub fn requestCursorPosition(w: *Writer) Writer.Error!void {
     try w.writeAll(seq.csi ++ "6n");
 }
 
-/// A cursor position, in cells, counting from one at the top-left.
-pub const CursorPosition = extern struct {
-    /// The row, where the topmost row is 1.
-    row: u32,
-    /// The column, where the leftmost column is 1.
-    col: u32,
-};
-
 /// Reads a cursor position report, CPR: `CSI row ; col R`.
 ///
 /// This is the plain report, the answer to `CSI 6 n`. The DEC extended form
@@ -112,7 +106,7 @@ pub const CursorPosition = extern struct {
 /// sequence, read by `parseExtendedCursorPosition`, and is not recognised
 /// here. An omitted parameter is its default, and CPR's default is one, not
 /// zero: `CSI ; R` is the top-left cell. Returns null for anything else.
-pub fn parseCursorPosition(bytes: []const u8) ?CursorPosition {
+pub fn parseCursorPosition(bytes: []const u8) ?Position {
     if (!std.mem.startsWith(u8, bytes, seq.csi)) return null;
     var rest = bytes[seq.csi.len..];
 
@@ -321,11 +315,27 @@ test "parseCursorPosition reads a report" {
 }
 
 test "parseCursorPosition reads the top-left cell and a very large one" {
-    try std.testing.expectEqual(CursorPosition{ .row = 1, .col = 1 }, parseCursorPosition("\x1b[1;1R").?);
+    try std.testing.expectEqual(Position{ .row = 1, .col = 1 }, parseCursorPosition("\x1b[1;1R").?);
     try std.testing.expectEqual(
-        CursorPosition{ .row = 4294967295, .col = 4294967295 },
+        Position{ .row = 4294967295, .col = 4294967295 },
         parseCursorPosition("\x1b[4294967295;4294967295R").?,
     );
+}
+
+test "cursorTo puts the cursor back where a report said it was" {
+    for ([_]Position{ .{ .row = 1, .col = 1 }, .{ .row = 12, .col = 40 }, .{ .row = 4294967295, .col = 2 } }) |at| {
+        var report: [32]u8 = undefined;
+        const bytes = try std.mem.print(&report, "\x1b[{d};{d}R", .{ at.row, at.col });
+
+        // The report and the move spell the cell the same and differ by the
+        // final byte, so swapping row and column on either side shows here.
+        var moved: [32]u8 = undefined;
+        var out: Writer = .fixed(&moved);
+        try cursor.cursorTo(&out, parseCursorPosition(bytes).?);
+        try std.testing.expectEqualStrings(bytes[0 .. bytes.len - 1], out.buffered()[0 .. out.end - 1]);
+        try std.testing.expectEqual('H', out.buffered()[out.end - 1]);
+        try std.testing.expectEqual(out.end, cursor.cost.cursorTo(at));
+    }
 }
 
 test "parseCursorPosition returns null on anything it does not recognise" {
@@ -350,9 +360,9 @@ test "parseCursorPosition returns null on anything it does not recognise" {
 
 test "parseCursorPosition reads an omitted parameter as one, not zero" {
     // CPR counts from one, so one is what an omitted parameter means.
-    try std.testing.expectEqual(CursorPosition{ .row = 1, .col = 40 }, parseCursorPosition("\x1b[;40R").?);
-    try std.testing.expectEqual(CursorPosition{ .row = 12, .col = 1 }, parseCursorPosition("\x1b[12;R").?);
-    try std.testing.expectEqual(CursorPosition{ .row = 1, .col = 1 }, parseCursorPosition("\x1b[;R").?);
+    try std.testing.expectEqual(Position{ .row = 1, .col = 40 }, parseCursorPosition("\x1b[;40R").?);
+    try std.testing.expectEqual(Position{ .row = 12, .col = 1 }, parseCursorPosition("\x1b[12;R").?);
+    try std.testing.expectEqual(Position{ .row = 1, .col = 1 }, parseCursorPosition("\x1b[;R").?);
 }
 
 test "requestExtendedCursorPosition asks with DECXCPR" {

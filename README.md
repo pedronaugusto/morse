@@ -31,7 +31,7 @@ var writer: std.Io.Writer = .fixed(&output);
 const heading: morse.Style = .{ .bold = true, .fg = .ansi(.cyan) };
 const body: morse.Style = .{ .fg = .ansi(.cyan) };
 
-try morse.cursorTo(&writer, 1, 1);
+try morse.cursorTo(&writer, .{ .row = 1, .col = 1 });
 try morse.setStyle(&writer, heading);
 try writer.writeAll("morse");
 try morse.diffStyle(&writer, heading, body);
@@ -65,7 +65,8 @@ replies independent of the read buffer.
 default state; `diffStyle` writes the changes between two known styles. `Color.fit`
 and `Style.fit` turn colours into the nearest a terminal with 256 colours, sixteen or
 none can show; the caller says which it has. Cursor and erase
-commands use typed parameters. `cost` counts what the style, cursor, erase, repeat, mode,
+commands use typed parameters: `cursorTo` takes a `Position`, the row and column
+`parseCursorPosition` returns. `cost` counts what the style, cursor, erase, repeat, mode,
 hyperlink, text-size, key, sixel and iTerm2 writers would write, through
 the code that writes it.
 `applySgr` reads a style change back into a `Style`, `parseHyperlink` and

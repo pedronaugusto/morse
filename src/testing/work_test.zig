@@ -123,11 +123,11 @@ test "work: a cursor move is the digits and nothing else" {
     var buffer: [32]u8 = undefined;
 
     var out: Writer = .fixed(&buffer);
-    try cursor.cursorTo(&out, 1, 1);
+    try cursor.cursorTo(&out, .{ .row = 1, .col = 1 });
     try std.testing.expectEqualStrings("\x1b[1;1H", out.buffered());
 
     var far: Writer = .fixed(&buffer);
-    try cursor.cursorTo(&far, 200, 300);
+    try cursor.cursorTo(&far, .{ .row = 200, .col = 300 });
     try std.testing.expectEqualStrings("\x1b[200;300H", far.buffered());
     try std.testing.expectEqual(@as(usize, 10), far.buffered().len);
 }
@@ -303,11 +303,11 @@ test "work: nothing here needed an allocator" {
 
     var tight: [6]u8 = undefined;
     var moved: Writer = .fixed(&tight);
-    try cursor.cursorTo(&moved, 1, 1);
+    try cursor.cursorTo(&moved, .{ .row = 1, .col = 1 });
     try std.testing.expectEqual(@as(usize, 6), moved.buffered().len);
 
     // And one byte less is a failure rather than a silent allocation.
     var short: [5]u8 = undefined;
     var cramped: Writer = .fixed(&short);
-    try std.testing.expectError(error.WriteFailed, cursor.cursorTo(&cramped, 1, 1));
+    try std.testing.expectError(error.WriteFailed, cursor.cursorTo(&cramped, .{ .row = 1, .col = 1 }));
 }

@@ -9,7 +9,7 @@ pub fn main() !void {
     const heading: morse.Style = .{ .bold = true, .fg = .ansi(.cyan) };
     const body: morse.Style = .{ .fg = .ansi(.cyan) };
 
-    try morse.cursorTo(&writer, 1, 1);
+    try morse.cursorTo(&writer, .{ .row = 1, .col = 1 });
     try morse.setStyle(&writer, heading);
     try writer.writeAll("morse");
     try morse.diffStyle(&writer, heading, body);

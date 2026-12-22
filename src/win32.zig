@@ -469,8 +469,8 @@ pub const Events = struct {
 
 /// Console input records turned into events.
 ///
-/// It keeps the little state a console keyboard needs — see `State` —
-/// which is why it is a value and not a function: a character outside the
+/// It keeps the little state a console keyboard needs (see `State`), which
+/// is why it is a value and not a function: a character outside the
 /// basic plane and a character composed with Alt and the keypad each arrive
 /// as more than one record, and nothing can pair them without remembering
 /// the first.
