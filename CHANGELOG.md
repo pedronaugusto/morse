@@ -13,6 +13,21 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   `ConsoleRecord` `console.Record`, `ConsoleEvent` `console.Event`, `ConsoleEvents` `console.Events`, `ConsoleDecoder`
   `console.Decoder`, `ConsoleState` `console.State`, `ConsoleKey` `console.Key`, and `ControlKeyState`
   `console.ControlKeyState`. Fields, signatures and what each does are the same.
+- **The kitty graphics names are in `morse.graphics`**, without what the namespace says. Signatures, error sets and the
+  bytes are the same.
+  - `parseGraphicsResponse` is `graphics.parse`, `transmitImage` `graphics.transmit`, `placeImage` `graphics.place`,
+    `deleteImage` `graphics.delete`, `queryGraphics` `graphics.query`, `animateImage` `graphics.animate`,
+    `composeFrames` `graphics.compose`, and `transmitFrame` `graphics.transmitFrame`.
+  - `GraphicsResponse` is `graphics.Response`, `GraphicsFormat` `graphics.Format`, `GraphicsMedium` `graphics.Medium`,
+    `GraphicsQuiet` `graphics.Quiet`, `GraphicsBytes` `graphics.Bytes`, `GraphicsImage` `graphics.Image`,
+    `GraphicsRect` `graphics.Rect`, `GraphicsAction` `graphics.Action`, `GraphicsColor` `graphics.Color`, and
+    `GraphicsCompose` `graphics.Blend` (`graphics.Compose` is the command).
+  - `graphics_chunk_bytes` is `graphics.chunk_bytes`, `graphics_chunk_base64_max` `graphics.chunk_base64_max`,
+    `graphics_placeholder` `graphics.placeholder`, and `graphics_placeholder_max` `graphics.placeholder_max`.
+  - The same name inside: `ImageId`, `QueryImageId`, `ImageNumber`, `PlacementId`, `Pixels`, `Cells`, `CellOffset`,
+    `PlaceholderPlacement`, `AnimationImage`, `Placement`, `Transmit`, `Place`, `DeleteTarget`, `Delete`,
+    `AnimationState`, `Frame`, `Animate`, `Compose`, `Placeholder`, `placeholderRow`, `placeholderCell` and
+    `PlaceholderError`.
 
 ## [0.9.1] - 2026-12-20
 

@@ -95,7 +95,8 @@ key it was written from.
 maintains keyboard and mouse state, including held Ctrl records and UTF-16 surrogate
 pairs. Release events are available when the input protocol reports them.
 
-Graphics commands cover kitty image transmission, placement and deletion.
+`graphics` holds the kitty graphics protocol: image transmission, placement and
+deletion, animation, Unicode placeholders and the terminal's response.
 `sixel` writes an image as a sixel string from palette indices or RGBA and
 a caller's palette of up to 256 colours, a band at a time from a fixed block
 of stack; `itermImage` and `itermImageMultipart` send a file as iTerm2's

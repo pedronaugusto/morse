@@ -989,11 +989,11 @@ test "an image is transmitted, placed and taken away" {
 
     // Two by two, four bytes a pixel.
     const pixels: [16]u8 = @splat(0xff);
-    try morse.transmitImage(v.w(), .{
-        .image = .{ .id = morse.ImageId.fromRaw(7) },
+    try morse.graphics.transmit(v.w(), .{
+        .image = .{ .id = morse.graphics.ImageId.fromRaw(7) },
         .format = .rgba,
-        .width = morse.Pixels.fromRaw(2),
-        .height = morse.Pixels.fromRaw(2),
+        .width = morse.graphics.Pixels.fromRaw(2),
+        .height = morse.graphics.Pixels.fromRaw(2),
         .quiet = .silent,
     }, &pixels);
     v.feed();
@@ -1005,9 +1005,9 @@ test "an image is transmitted, placed and taken away" {
     try checkEqual(@as(u32, 2), image.height);
 
     try morse.cursorTo(v.w(), 4, 1);
-    try morse.placeImage(v.w(), .{
-        .image = .{ .id = morse.ImageId.fromRaw(7) },
-        .placement = .{ .id = morse.PlacementId.fromRaw(1), .columns = morse.Cells.fromRaw(8), .rows = morse.Cells.fromRaw(4), .z = -1, .keep_cursor = true },
+    try morse.graphics.place(v.w(), .{
+        .image = .{ .id = morse.graphics.ImageId.fromRaw(7) },
+        .placement = .{ .id = morse.graphics.PlacementId.fromRaw(1), .columns = morse.graphics.Cells.fromRaw(8), .rows = morse.graphics.Cells.fromRaw(4), .z = -1, .keep_cursor = true },
         .quiet = .silent,
     });
     v.feed();
@@ -1023,8 +1023,8 @@ test "an image is transmitted, placed and taken away" {
     try checkEqual(@as(i32, -1), placement.value_ptr.z);
 
     // The placement goes, the pixels stay.
-    try morse.deleteImage(v.w(), .{
-        .target = .{ .image = .{ .id = morse.ImageId.fromRaw(7), .placement = morse.PlacementId.fromRaw(1) } },
+    try morse.graphics.delete(v.w(), .{
+        .target = .{ .image = .{ .id = morse.graphics.ImageId.fromRaw(7), .placement = morse.graphics.PlacementId.fromRaw(1) } },
         .quiet = .silent,
     });
     v.feed();
@@ -1032,8 +1032,8 @@ test "an image is transmitted, placed and taken away" {
     try check(images.imageById(7) != null);
 
     // And now the pixels too.
-    try morse.deleteImage(v.w(), .{
-        .target = .{ .image = .{ .id = morse.ImageId.fromRaw(7) } },
+    try morse.graphics.delete(v.w(), .{
+        .target = .{ .image = .{ .id = morse.graphics.ImageId.fromRaw(7) } },
         .free = true,
         .quiet = .silent,
     });
@@ -1048,17 +1048,17 @@ test "a graphics command that asks for an answer gets one" {
 
     const pixels: [4]u8 = @splat(0xff);
     v.resetReplies();
-    try morse.transmitImage(v.w(), .{
-        .image = .{ .id = morse.ImageId.fromRaw(31) },
+    try morse.graphics.transmit(v.w(), .{
+        .image = .{ .id = morse.graphics.ImageId.fromRaw(31) },
         .format = .rgba,
-        .width = morse.Pixels.fromRaw(1),
-        .height = morse.Pixels.fromRaw(1),
+        .width = morse.graphics.Pixels.fromRaw(1),
+        .height = morse.graphics.Pixels.fromRaw(1),
         .quiet = .answers,
     }, &pixels);
     v.feed();
 
-    const response = morse.parseGraphicsResponse(v.replies()).?;
-    try checkEqual(@as(?morse.ImageId, morse.ImageId.fromRaw(31)), response.id);
+    const response = morse.graphics.parse(v.replies()).?;
+    try checkEqual(@as(?morse.graphics.ImageId, morse.graphics.ImageId.fromRaw(31)), response.id);
     try check(response.ok());
 }
 
@@ -1068,11 +1068,11 @@ test "the graphics query is answered" {
     defer v.deinit();
 
     v.resetReplies();
-    try morse.queryGraphics(v.w(), try morse.QueryImageId.fromRaw(31));
+    try morse.graphics.query(v.w(), try morse.graphics.QueryImageId.fromRaw(31));
     v.feed();
 
-    const response = morse.parseGraphicsResponse(v.replies()).?;
-    try checkEqual(@as(?morse.ImageId, morse.ImageId.fromRaw(31)), response.id);
+    const response = morse.graphics.parse(v.replies()).?;
+    try checkEqual(@as(?morse.graphics.ImageId, morse.graphics.ImageId.fromRaw(31)), response.id);
     try check(response.ok());
 }
 
@@ -1083,11 +1083,11 @@ test "an animation is built out of frames, played, and composed" {
 
     // The image the frames belong to: two by two, RGBA, all white.
     const white: [16]u8 = @splat(0xff);
-    try morse.transmitImage(v.w(), .{
-        .image = .{ .id = morse.ImageId.fromRaw(9) },
+    try morse.graphics.transmit(v.w(), .{
+        .image = .{ .id = morse.graphics.ImageId.fromRaw(9) },
         .format = .rgba,
-        .width = morse.Pixels.fromRaw(2),
-        .height = morse.Pixels.fromRaw(2),
+        .width = morse.graphics.Pixels.fromRaw(2),
+        .height = morse.graphics.Pixels.fromRaw(2),
         .quiet = .silent,
     }, &white);
     v.feed();
@@ -1105,11 +1105,11 @@ test "an animation is built out of frames, played, and composed" {
         0xff, 0x00, 0x00, 0xff,
         0xff, 0x00, 0x00, 0xff,
     };
-    try morse.transmitFrame(v.w(), .{
-        .image = .{ .id = morse.ImageId.fromRaw(9) },
+    try morse.graphics.transmitFrame(v.w(), .{
+        .image = .{ .id = morse.graphics.ImageId.fromRaw(9) },
         .format = .rgba,
-        .width = morse.Pixels.fromRaw(2),
-        .height = morse.Pixels.fromRaw(2),
+        .width = morse.graphics.Pixels.fromRaw(2),
+        .height = morse.graphics.Pixels.fromRaw(2),
         .gap = 48,
         .quiet = .silent,
     }, &red);
@@ -1121,11 +1121,11 @@ test "an animation is built out of frames, played, and composed" {
         0x00, 0x00, 0xff, 0xff,
         0x00, 0x00, 0xff, 0xff,
     };
-    try morse.transmitFrame(v.w(), .{
-        .image = .{ .id = morse.ImageId.fromRaw(9) },
+    try morse.graphics.transmitFrame(v.w(), .{
+        .image = .{ .id = morse.graphics.ImageId.fromRaw(9) },
         .format = .rgba,
-        .width = morse.Pixels.fromRaw(2),
-        .height = morse.Pixels.fromRaw(2),
+        .width = morse.graphics.Pixels.fromRaw(2),
+        .height = morse.graphics.Pixels.fromRaw(2),
         .base = 2,
         .compose = .overwrite,
         .gap = 30,
@@ -1141,26 +1141,26 @@ test "an animation is built out of frames, played, and composed" {
     // The root frame is made gapless, and `a=a` is the only way it is ever
     // given a gap.
     try checkEqual(@as(u32, 0), animation.gapAt(0));
-    try morse.animateImage(v.w(), .{ .image = .{ .id = morse.ImageId.fromRaw(9) }, .frame = 1, .gap = 40 });
+    try morse.graphics.animate(v.w(), .{ .image = .{ .id = morse.graphics.ImageId.fromRaw(9) }, .frame = 1, .gap = 40 });
     v.feed();
     try checkEqual(@as(u32, 40), animation.gapAt(0));
 
     // Naming a frame is the whole of a client-driven animation.
-    try morse.animateImage(v.w(), .{ .image = .{ .id = morse.ImageId.fromRaw(9) }, .current = 3 });
+    try morse.graphics.animate(v.w(), .{ .image = .{ .id = morse.graphics.ImageId.fromRaw(9) }, .current = 3 });
     v.feed();
     try checkEqual(@as(u32, 2), animation.current_index);
 
     // And the three playback states, with a loop count.
-    try morse.animateImage(v.w(), .{ .image = .{ .id = morse.ImageId.fromRaw(9) }, .state = .loading });
+    try morse.graphics.animate(v.w(), .{ .image = .{ .id = morse.graphics.ImageId.fromRaw(9) }, .state = .loading });
     v.feed();
     try check(animation.state == .loading);
 
-    try morse.animateImage(v.w(), .{ .image = .{ .id = morse.ImageId.fromRaw(9) }, .state = .running, .loops = 4 });
+    try morse.graphics.animate(v.w(), .{ .image = .{ .id = morse.graphics.ImageId.fromRaw(9) }, .state = .running, .loops = 4 });
     v.feed();
     try check(animation.state == .running);
     try checkEqual(@as(u32, 3), animation.max_loops);
 
-    try morse.animateImage(v.w(), .{ .image = .{ .id = morse.ImageId.fromRaw(9) }, .state = .stopped });
+    try morse.graphics.animate(v.w(), .{ .image = .{ .id = morse.graphics.ImageId.fromRaw(9) }, .state = .stopped });
     v.feed();
     try check(animation.state == .stopped);
 
@@ -1169,12 +1169,12 @@ test "an animation is built out of frames, played, and composed" {
     const before = images.imageById(9).?.frameData(3).?[0..4].*;
     try checkEqual([4]u8{ 0x00, 0x00, 0xff, 0xff }, before);
 
-    try morse.composeFrames(v.w(), .{
-        .image = .{ .id = morse.ImageId.fromRaw(9) },
+    try morse.graphics.compose(v.w(), .{
+        .image = .{ .id = morse.graphics.ImageId.fromRaw(9) },
         .source = 2,
         .destination = 3,
-        .width = morse.Pixels.fromRaw(1),
-        .height = morse.Pixels.fromRaw(1),
+        .width = morse.graphics.Pixels.fromRaw(1),
+        .height = morse.graphics.Pixels.fromRaw(1),
         .compose = .overwrite,
         .quiet = .silent,
     });
@@ -1185,8 +1185,8 @@ test "an animation is built out of frames, played, and composed" {
 
     // And the one animation command the delete writer already reached:
     // `d=f` takes a frame away and leaves the image standing.
-    try morse.deleteImage(v.w(), .{
-        .target = .{ .frames = .{ .id = morse.ImageId.fromRaw(9) } },
+    try morse.graphics.delete(v.w(), .{
+        .target = .{ .frames = .{ .id = morse.graphics.ImageId.fromRaw(9) } },
         .quiet = .silent,
     });
     v.feed();
@@ -1200,29 +1200,29 @@ test "a frame command is answered, and a chunked one is answered once" {
     defer v.deinit();
 
     const pixels: [16]u8 = @splat(0xff);
-    try morse.transmitImage(v.w(), .{
-        .image = .{ .id = morse.ImageId.fromRaw(11) },
+    try morse.graphics.transmit(v.w(), .{
+        .image = .{ .id = morse.graphics.ImageId.fromRaw(11) },
         .format = .rgba,
-        .width = morse.Pixels.fromRaw(2),
-        .height = morse.Pixels.fromRaw(2),
+        .width = morse.graphics.Pixels.fromRaw(2),
+        .height = morse.graphics.Pixels.fromRaw(2),
         .quiet = .silent,
     }, &pixels);
     v.feed();
 
     // A frame large enough to need two sequences, which is where the
     // protocol asks for `a=f` on the continuation chunk as well.
-    const frame: [morse.graphics_chunk_bytes + 4]u8 = @splat(0x40);
+    const frame: [morse.graphics.chunk_bytes + 4]u8 = @splat(0x40);
     v.resetReplies();
-    try morse.transmitFrame(&v.writer, .{
-        .image = .{ .id = morse.ImageId.fromRaw(11) },
+    try morse.graphics.transmitFrame(&v.writer, .{
+        .image = .{ .id = morse.graphics.ImageId.fromRaw(11) },
         .format = .rgba,
-        .width = morse.Pixels.fromRaw(2),
-        .height = morse.Pixels.fromRaw(2),
+        .width = morse.graphics.Pixels.fromRaw(2),
+        .height = morse.graphics.Pixels.fromRaw(2),
     }, &frame);
     v.feed();
 
-    const response = morse.parseGraphicsResponse(v.replies()).?;
-    try checkEqual(@as(?morse.ImageId, morse.ImageId.fromRaw(11)), response.id);
+    const response = morse.graphics.parse(v.replies()).?;
+    try checkEqual(@as(?morse.graphics.ImageId, morse.graphics.ImageId.fromRaw(11)), response.id);
     try check(response.ok());
     try checkEqual(@as(u32, 2), v.term.screens.active.kitty_images.imageById(11).?.animation.?.frameCount());
 }
@@ -1423,7 +1423,7 @@ test "the startup probe is one write and a stream of answers" {
     defer v.deinit();
 
     v.resetReplies();
-    try (morse.Probe{ .graphics_id = try morse.QueryImageId.fromRaw(31) }).write(v.w());
+    try (morse.Probe{ .graphics_id = try morse.graphics.QueryImageId.fromRaw(31) }).write(v.w());
     v.feed();
 
     // The answers come back as one byte stream carrying replies of four
@@ -2044,7 +2044,7 @@ test "strip leaves what the emulator prints" {
     try morse.syncOutput.set(w, true);
     try morse.mouse(w, .{ .motion = .any });
     try morse.kittyKeyboardPush(w, .{ .disambiguate_escape_codes = true });
-    try morse.transmitImage(w, .{ .image = .{ .id = morse.ImageId.fromRaw(1) }, .format = .rgb, .width = morse.Pixels.fromRaw(1), .height = morse.Pixels.fromRaw(1) }, "\x00\x00\x00");
+    try morse.graphics.transmit(w, .{ .image = .{ .id = morse.graphics.ImageId.fromRaw(1) }, .format = .rgb, .width = morse.graphics.Pixels.fromRaw(1), .height = morse.graphics.Pixels.fromRaw(1) }, "\x00\x00\x00");
     try morse.cursorShape(w, .bar);
     try morse.queryCapability(w, "TN");
     try morse.repeatChar(w, 3);

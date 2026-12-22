@@ -9,16 +9,17 @@ the checkout and are excluded from the fetched consumer's dependency graph.
 
 ## Value boundaries
 
-Graphics commands and replies distinguish `ImageId`, `ImageNumber` and
+The kitty commands and replies in `graphics` distinguish `ImageId`, `ImageNumber` and
 `PlacementId`. Their raw u32 layout and zero sentinels retain the wire format;
 `QueryImageId` rejects zero because probes need a correlatable identity.
-`GraphicsBytes` distinguishes file sizes and offsets from image dimensions.
+`Bytes` distinguishes file sizes and offsets from image dimensions.
 `Pixels`, `Cells` and signed `CellOffset` keep image geometry separate from
 terminal geometry through command construction to fixed-key serialization.
 `PlaceholderPlacement` checks the underline colour's 24-bit range at construction.
 Framing and reply/event storage sizes return `ByteCount`; extraction to usize
 happens when slicing or asking the allocator for bytes. These types remain in
-their existing concern modules, reexported by the root facade. The production
+their concern modules. The root facade reexports them one by one, except that
+`graphics` and `console` are namespaces: the root exports the module itself. The production
 layer graph still points downward, and aegis closes on std.
 
 Borrowed input stays a slice with the caller's lifetime; wrapping it cannot

@@ -28,7 +28,6 @@ const clipboard = @import("clipboard.zig");
 const cursor = @import("cursor.zig");
 const device = @import("device.zig");
 const framing = @import("framing.zig");
-const graphics = @import("graphics.zig");
 const iterm = @import("iterm.zig");
 const key = @import("key.zig");
 const key_encode = @import("key/encode.zig");
@@ -614,96 +613,9 @@ pub const parseCapabilityReply = tcap.parseCapabilityReply;
 // The kitty graphics protocol.
 //=========================================================================
 
-/// What a terminal says about a kitty graphics command.
-pub const GraphicsResponse = graphics.GraphicsResponse;
-/// Reads a kitty graphics response, or null.
-pub const parseGraphicsResponse = graphics.parseGraphicsResponse;
-/// The shape of the pixels being sent: RGB, RGBA or PNG.
-pub const GraphicsFormat = graphics.GraphicsFormat;
-/// Where the terminal reads the pixels from: the escape code, a file, a
-/// temporary file, or a shared memory object.
-pub const GraphicsMedium = graphics.GraphicsMedium;
-/// How much the terminal may say back about a graphics command.
-pub const GraphicsQuiet = graphics.GraphicsQuiet;
-/// Which image a graphics command is about: an id, a number, or neither.
-/// A terminal image identity.
-pub const ImageId = graphics.ImageId;
-/// A nonzero image identity for graphics queries.
-pub const QueryImageId = graphics.QueryImageId;
-/// A client image number.
-pub const ImageNumber = graphics.ImageNumber;
-/// A placement identity within an image.
-pub const PlacementId = graphics.PlacementId;
-/// Graphics file byte sizes and offsets.
-pub const GraphicsBytes = graphics.GraphicsBytes;
-/// Image pixel coordinates and dimensions.
-pub const Pixels = graphics.Pixels;
-/// Terminal cell dimensions in graphics commands.
-pub const Cells = graphics.Cells;
-/// Signed parent-placement cell offsets.
-pub const CellOffset = graphics.CellOffset;
-/// A placement value that fits a placeholder underline colour.
-pub const PlaceholderPlacement = graphics.PlaceholderPlacement;
-pub const GraphicsImage = graphics.GraphicsImage;
-/// An image an animation command must name by id or number.
-pub const AnimationImage = graphics.AnimationImage;
-/// A rectangle of a source image, in pixels.
-pub const GraphicsRect = graphics.GraphicsRect;
-/// What a transmit does with the image once it has it.
-pub const GraphicsAction = graphics.GraphicsAction;
-/// Where a placement goes and how much of the image it shows.
-pub const Placement = graphics.Placement;
-/// One image on its way to the terminal.
-pub const Transmit = graphics.Transmit;
-/// A command that shows an image already sent.
-pub const Place = graphics.Place;
-/// What a delete command names.
-pub const DeleteTarget = graphics.DeleteTarget;
-/// A command that takes images or placements off the screen.
-pub const Delete = graphics.Delete;
-/// Sends an image, chunked by the protocol's rule.
-pub const transmitImage = graphics.transmitImage;
-/// Shows an image the terminal already has.
-pub const placeImage = graphics.placeImage;
-/// Takes images or placements off the screen.
-pub const deleteImage = graphics.deleteImage;
-/// Asks whether the terminal implements the graphics protocol at all.
-pub const queryGraphics = graphics.queryGraphics;
-/// How arriving pixels land on the pixels already there.
-pub const GraphicsCompose = graphics.GraphicsCompose;
-/// A colour with an alpha channel, as a frame's background key spells it.
-pub const GraphicsColor = graphics.GraphicsColor;
-/// Whether the terminal is playing an animation.
-pub const AnimationState = graphics.AnimationState;
-/// One animation frame on its way to the terminal.
-pub const Frame = graphics.Frame;
-/// A command that plays, stops or steps an image's animation.
-pub const Animate = graphics.Animate;
-/// A command that copies a rectangle from one frame of an image onto
-/// another.
-pub const Compose = graphics.Compose;
-/// Sends one animation frame, chunked by the protocol's rule.
-pub const transmitFrame = graphics.transmitFrame;
-/// Plays, stops or steps an image's animation.
-pub const animateImage = graphics.animateImage;
-/// Copies a rectangle from one frame of an image onto another.
-pub const composeFrames = graphics.composeFrames;
-/// The image bytes one transmit sequence carries.
-pub const graphics_chunk_bytes = graphics.chunk_bytes;
-/// The most base64 one transmit sequence may carry.
-pub const graphics_chunk_base64_max = graphics.chunk_base64_max;
-/// One row of a Unicode placeholder grid.
-pub const Placeholder = graphics.Placeholder;
-/// Writes one row of a Unicode placeholder, colours included.
-pub const placeholderRow = graphics.placeholderRow;
-/// Writes one placeholder cell and its diacritics.
-pub const placeholderCell = graphics.placeholderCell;
-/// A placeholder writer failure, including `PlaceholderOutOfRange`.
-pub const PlaceholderError = graphics.PlaceholderError;
-/// The character that stands in for an image cell, U+10EEEE.
-pub const graphics_placeholder = graphics.placeholder;
-/// How many rows or columns a placeholder grid can address.
-pub const graphics_placeholder_max = graphics.placeholder_max;
+/// The kitty graphics protocol: images, placements, animation and Unicode
+/// placeholders written, and the terminal's response read.
+pub const graphics = @import("graphics.zig");
 
 //=========================================================================
 // Sixel images and iTerm2 inline files.
@@ -871,7 +783,7 @@ test "a frame stripped is the text it wrote" {
     try w.writeAll("one ");
     try hyperlink(w, "two", "https://ziglang.org");
     try textSize(w, .{ .scale = 2 }, "three");
-    try transmitImage(w, .{ .image = .{ .id = ImageId.fromRaw(9) } }, "\x00\x01\x02\x03");
+    try graphics.transmit(w, .{ .image = .{ .id = graphics.ImageId.fromRaw(9) } }, "\x00\x01\x02\x03");
     try w.writeAll(" four\n");
     try title(w, "five");
     try resetStyle(w);
@@ -1009,20 +921,20 @@ test "the root module re-exports what the README promises" {
     try colorScheme.set(w, true);
     try queryColorScheme(w);
 
-    try (Probe{ .graphics_id = try QueryImageId.fromRaw(1) }).write(w);
+    try (Probe{ .graphics_id = try graphics.QueryImageId.fromRaw(1) }).write(w);
     try std.testing.expect(probeMatches("\x1b[?62;52;c", .device_attributes));
     try std.testing.expect(!probeMatches("\x1b[?62;52;c", .cursor_position));
     try std.testing.expect(Probe.Question.device_attributes == .device_attributes);
 
-    try transmitImage(w, .{ .image = .{ .id = ImageId.fromRaw(1) }, .width = Pixels.fromRaw(1), .height = Pixels.fromRaw(1) }, "abc");
-    try placeImage(w, .{ .image = .{ .id = ImageId.fromRaw(1) }, .placement = .{ .z = -1 } });
-    try deleteImage(w, .{ .target = .{ .image = .{ .id = ImageId.fromRaw(1) } }, .free = true });
-    try queryGraphics(w, try QueryImageId.fromRaw(31));
-    try transmitFrame(w, .{ .image = .{ .id = ImageId.fromRaw(1) }, .width = Pixels.fromRaw(1), .height = Pixels.fromRaw(1) }, "abc");
-    try animateImage(w, .{ .image = .{ .id = ImageId.fromRaw(1) }, .state = .running });
-    try composeFrames(w, .{ .image = .{ .id = ImageId.fromRaw(1) }, .source = 1, .destination = 2 });
-    try placeholderRow(w, .{ .id = ImageId.fromRaw(1), .row = 0, .columns = 1 });
-    try placeholderCell(w, 0, 0, 0);
+    try graphics.transmit(w, .{ .image = .{ .id = graphics.ImageId.fromRaw(1) }, .width = graphics.Pixels.fromRaw(1), .height = graphics.Pixels.fromRaw(1) }, "abc");
+    try graphics.place(w, .{ .image = .{ .id = graphics.ImageId.fromRaw(1) }, .placement = .{ .z = -1 } });
+    try graphics.delete(w, .{ .target = .{ .image = .{ .id = graphics.ImageId.fromRaw(1) } }, .free = true });
+    try graphics.query(w, try graphics.QueryImageId.fromRaw(31));
+    try graphics.transmitFrame(w, .{ .image = .{ .id = graphics.ImageId.fromRaw(1) }, .width = graphics.Pixels.fromRaw(1), .height = graphics.Pixels.fromRaw(1) }, "abc");
+    try graphics.animate(w, .{ .image = .{ .id = graphics.ImageId.fromRaw(1) }, .state = .running });
+    try graphics.compose(w, .{ .image = .{ .id = graphics.ImageId.fromRaw(1) }, .source = 1, .destination = 2 });
+    try graphics.placeholderRow(w, .{ .id = graphics.ImageId.fromRaw(1), .row = 0, .columns = 1 });
+    try graphics.placeholderCell(w, 0, 0, 0);
 
     try extraCursors(w, .main, &.{.{ .cells = &.{.{ .row = 1, .col = 1 }} }});
     try extraCursorsClear(w);
@@ -1076,7 +988,7 @@ test "the root module re-exports what the README promises" {
     try std.testing.expectEqual(ColorTarget.background, parseColorReply(
         "\x1b]11;rgb:0000/0000/0000\x1b\\",
     ).?.target);
-    try std.testing.expect(parseGraphicsResponse("\x1b_Gi=31;OK\x1b\\").?.ok());
+    try std.testing.expect(graphics.parse("\x1b_Gi=31;OK\x1b\\").?.ok());
     const entry: PaletteReport = parsePaletteReply("\x1b]4;9;rgb:ffff/0000/0000\x1b\\").?;
     try std.testing.expectEqual(@as(u8, 9), entry.index);
     try std.testing.expectEqual(@as(u16, 0xffff), entry.color.r);
@@ -1114,34 +1026,34 @@ test "the root module re-exports what the README promises" {
     const which: CursorColorTarget = .text;
     try std.testing.expect(span == .main_cursor and box.top == 1 and which == .text);
 
-    const image: GraphicsImage = .{ .id = ImageId.fromRaw(1) };
-    const animation_image: AnimationImage = .{ .id = ImageId.fromRaw(1) };
-    const area: GraphicsRect = .{ .width = Pixels.fromRaw(4), .height = Pixels.fromRaw(4) };
-    const how: GraphicsAction = .store;
-    const shown: Placement = .{ .z = -1 };
-    const sending: Transmit = .{ .format = .png, .medium = .file, .quiet = .silent };
-    const showing: Place = .{ .image = image, .placement = shown };
-    const removing: Delete = .{ .target = .all };
-    const gone: DeleteTarget = .at_cursor;
-    const grid: Placeholder = .{ .id = ImageId.fromRaw(1), .row = 0, .columns = 1 };
-    try std.testing.expect(image == .id and area.width == Pixels.fromRaw(4) and how == .store);
+    const image: graphics.Image = .{ .id = graphics.ImageId.fromRaw(1) };
+    const animation_image: graphics.AnimationImage = .{ .id = graphics.ImageId.fromRaw(1) };
+    const area: graphics.Rect = .{ .width = graphics.Pixels.fromRaw(4), .height = graphics.Pixels.fromRaw(4) };
+    const how: graphics.Action = .store;
+    const shown: graphics.Placement = .{ .z = -1 };
+    const sending: graphics.Transmit = .{ .format = .png, .medium = .file, .quiet = .silent };
+    const showing: graphics.Place = .{ .image = image, .placement = shown };
+    const removing: graphics.Delete = .{ .target = .all };
+    const gone: graphics.DeleteTarget = .at_cursor;
+    const grid: graphics.Placeholder = .{ .id = graphics.ImageId.fromRaw(1), .row = 0, .columns = 1 };
+    try std.testing.expect(image == .id and area.width == graphics.Pixels.fromRaw(4) and how == .store);
     try std.testing.expect(sending.format == .png and showing.placement.z == -1);
     try std.testing.expect(removing.target == .all and gone == .at_cursor);
-    try std.testing.expect(grid.columns == 1 and graphics_placeholder == 0x10EEEE);
-    try std.testing.expectEqual(@as(usize, 4096), graphics_chunk_base64_max);
-    try std.testing.expectEqual(@as(usize, 3072), graphics_chunk_bytes);
-    try std.testing.expectEqual(@as(u16, 297), graphics_placeholder_max);
-    try std.testing.expectEqual(GraphicsFormat.rgba, GraphicsFormat.rgba);
-    try std.testing.expectEqual(GraphicsMedium.direct, GraphicsMedium.direct);
-    try std.testing.expectEqual(GraphicsQuiet.answers, GraphicsQuiet.answers);
+    try std.testing.expect(grid.columns == 1 and graphics.placeholder == 0x10EEEE);
+    try std.testing.expectEqual(@as(usize, 4096), graphics.chunk_base64_max);
+    try std.testing.expectEqual(@as(usize, 3072), graphics.chunk_bytes);
+    try std.testing.expectEqual(@as(u16, 297), graphics.placeholder_max);
+    try std.testing.expectEqual(graphics.Format.rgba, graphics.Format.rgba);
+    try std.testing.expectEqual(graphics.Medium.direct, graphics.Medium.direct);
+    try std.testing.expectEqual(graphics.Quiet.answers, graphics.Quiet.answers);
 
-    const frame: Frame = .{ .image = animation_image, .edit = 2, .gap = 40 };
-    const playing: Animate = .{ .image = animation_image, .state = .running, .loops = 1 };
-    const copying: Compose = .{ .image = animation_image, .source = 1, .destination = 2 };
-    const canvas: GraphicsColor = .{ .r = 0xff, .a = 0xff };
+    const frame: graphics.Frame = .{ .image = animation_image, .edit = 2, .gap = 40 };
+    const playing: graphics.Animate = .{ .image = animation_image, .state = .running, .loops = 1 };
+    const copying: graphics.Compose = .{ .image = animation_image, .source = 1, .destination = 2 };
+    const canvas: graphics.Color = .{ .r = 0xff, .a = 0xff };
     try std.testing.expect(frame.edit == 2 and frame.gap == 40);
-    try std.testing.expect(playing.state == AnimationState.running and playing.loops == 1);
-    try std.testing.expect(copying.compose == GraphicsCompose.blend);
+    try std.testing.expect(playing.state == graphics.AnimationState.running and playing.loops == 1);
+    try std.testing.expect(copying.compose == graphics.Blend.blend);
     try std.testing.expectEqual(@as(u32, 4278190335), canvas.rgba());
 
     const scaled: TextSize = .{ .scale = 2, .vertical = .center, .horizontal = .right };
@@ -1218,7 +1130,7 @@ test "the root module re-exports what the README promises" {
     const da: DeviceAttributes = .{ .class = 1 };
     const da2: SecondaryDeviceAttributes = .{ .terminal_type = 0, .version = 0 };
     const colours: ColorReport = .{ .target = .cursor, .color = wide };
-    const acknowledged: GraphicsResponse = .{ .message = "OK" };
+    const acknowledged: graphics.Response = .{ .message = "OK" };
     try std.testing.expectEqual(@as(u8, 255), wide.to8().r);
     try std.testing.expect(da.class == 1 and da2.version == 0);
     try std.testing.expect(colours.target == .cursor and acknowledged.ok());

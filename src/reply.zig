@@ -55,7 +55,7 @@ pub const Reply = union(enum) {
     sixel_graphics: sixels.SixelGraphicsReport,
     /// What the terminal said about a graphics command. Its message is
     /// borrowed; whether it was accepted is `ok()`.
-    graphics: graphics.GraphicsResponse,
+    graphics: graphics.Response,
     /// Where the cursor is (CPR).
     cursor_position: query.CursorPosition,
     /// Where the cursor is, with its page (DECXCPR).
@@ -126,7 +126,7 @@ pub const Reply = union(enum) {
         if (device.parsePaletteReply(bytes)) |r| return .{ .palette = r };
         if (device.parseWindowSize(bytes)) |r| return .{ .window_size = r };
         if (sixels.parseSixelGraphics(bytes)) |r| return .{ .sixel_graphics = r };
-        if (graphics.parseGraphicsResponse(bytes)) |r| return .{ .graphics = r };
+        if (graphics.parse(bytes)) |r| return .{ .graphics = r };
         if (query.parseCursorPosition(bytes)) |r| return .{ .cursor_position = r };
         if (query.parseExtendedCursorPosition(bytes)) |r| return .{ .extended_cursor_position = r };
         if (tcap.parseCapabilityReply(bytes)) |r| return .{ .capability = r };

@@ -16,8 +16,7 @@
 //! screen now, which z-layer a picture belongs to, and when to swap one
 //! picture for another are all decisions that need state across frames, and
 //! nothing in `morse` keeps state across frames. The terminal's answer to a
-//! command is `parseGraphicsResponse`, further down, because a reply is a
-//! reply wherever it came from.
+//! command is read by `parse`, further down.
 //!
 //! Animation is here, as a family of its own rather than as more keys on
 //! the writers above: `a=f`, `a=a` and `a=c` give `c`, `r`, `z`, `X` and
@@ -36,7 +35,7 @@ pub const ImageNumber = aegis.id.Id(enum { image_number }, u32);
 /// A placement within an image; zero means no named placement or parent.
 pub const PlacementId = aegis.id.Id(enum { placement }, u32);
 /// Byte sizes and offsets in graphics files or shared memory objects.
-pub const GraphicsBytes = aegis.units.Bytes(u32);
+pub const Bytes = aegis.units.Bytes(u32);
 /// Pixel coordinates and dimensions, distinct from terminal cells.
 pub const Pixels = aegis.units.Count(enum { pixels }, u32);
 /// Terminal cell dimensions, distinct from image pixels.
@@ -57,7 +56,7 @@ const Writer = std.Io.Writer;
 //=========================================================================
 
 /// The shape of the pixels being sent, as the `f` key spells it.
-pub const GraphicsFormat = enum(u8) {
+pub const Format = enum(u8) {
     /// Three bytes a pixel, `f=24`. The dimensions must be given.
     rgb = 24,
     /// Four bytes a pixel, `f=32`, and the protocol's default.
@@ -73,7 +72,7 @@ pub const GraphicsFormat = enum(u8) {
 /// megabyte -- and is only open to a program on the same machine as the
 /// terminal. A program that does not know whether it is asks: send one small
 /// image by each medium with an id and see which is acknowledged.
-pub const GraphicsMedium = enum(u8) {
+pub const Medium = enum(u8) {
     /// `t=d`: the pixels are in the escape code.
     direct = 'd',
     /// `t=f`: the payload is the path of a regular file to read.
@@ -92,9 +91,9 @@ pub const GraphicsMedium = enum(u8) {
 /// A program that asks for nothing cannot tell a landed image from a lost
 /// one; a program that asks for everything must read the replies, because
 /// they arrive on the input stream in among the keys. `KeyParser` reads them
-/// into `Event.reply` holding `Reply.graphics`; `parseGraphicsResponse` is
-/// for a sequence the caller framed itself.
-pub const GraphicsQuiet = enum(u8) {
+/// into `Event.reply` holding `Reply.graphics`; `parse` is for a sequence the
+/// caller framed itself.
+pub const Quiet = enum(u8) {
     /// `q=0`, the default: the terminal answers, whether it worked or not.
     answers = 0,
     /// `q=1`: only failures come back.
@@ -109,7 +108,7 @@ pub const GraphicsQuiet = enum(u8) {
 /// protocol answers with `EINVAL`: an image is addressed by the id the
 /// program chose or by the number it left the terminal to resolve, never by
 /// both.
-pub const GraphicsImage = union(enum) {
+pub const Image = union(enum) {
     /// No image named, which is image id zero.
     none,
     /// The `i` key: an id the program picked, from 1 to 4294967295.
@@ -123,7 +122,7 @@ pub const GraphicsImage = union(enum) {
 /// An image an animation command must name.
 ///
 /// Animation cannot use image id zero as "assign an id for me", so unlike
-/// `GraphicsImage` this has no `.none`: every command carries `i` or `I`.
+/// `Image` this has no `.none`: every command carries `i` or `I`.
 pub const AnimationImage = union(enum) {
     /// The `i` key: an id the program picked.
     id: ImageId,
@@ -133,7 +132,7 @@ pub const AnimationImage = union(enum) {
 
 /// A rectangle of the source image, in pixels: the `x`, `y`, `w` and `h`
 /// keys. All zero shows the whole image.
-pub const GraphicsRect = extern struct {
+pub const Rect = extern struct {
     /// The left edge.
     x: Pixels = Pixels.fromRaw(0),
     /// The top edge.
@@ -155,7 +154,7 @@ pub const Placement = extern struct {
     /// no id, and then every command makes another placement.
     id: PlacementId = PlacementId.fromRaw(0),
     /// The part of the image to show: the `x`, `y`, `w` and `h` keys.
-    source: GraphicsRect = .{},
+    source: Rect = .{},
     /// The `X` key: how far into the first cell, in pixels, the image starts
     /// horizontally. Must be smaller than a cell.
     x_offset: Pixels = Pixels.fromRaw(0),
@@ -190,27 +189,27 @@ pub const Placement = extern struct {
 };
 
 /// What a transmit command does with the image once it has it.
-pub const GraphicsAction = union(enum) {
+pub const Action = union(enum) {
     /// `a=t`, the default: keep it, show nothing. A later `place` shows it.
     store,
     /// `a=T`: keep it and show it here, in one command.
     display: Placement,
     /// `a=q`: try to load it, answer, and keep nothing. The way to find out
     /// whether the terminal implements the protocol at all -- see
-    /// `queryGraphics`.
+    /// `query`.
     query,
 };
 
 /// One image on its way to the terminal.
 pub const Transmit = struct {
     /// What to do with it once it lands.
-    action: GraphicsAction = .store,
+    action: Action = .store,
     /// Which image this is, for the reply and for a later `place`.
-    image: GraphicsImage = .none,
+    image: Image = .none,
     /// The `f` key.
-    format: GraphicsFormat = .rgba,
+    format: Format = .rgba,
     /// The `t` key.
-    medium: GraphicsMedium = .direct,
+    medium: Medium = .direct,
     /// The `s` key: the image's width in pixels. Required for `.rgb` and
     /// `.rgba`, read from the file for `.png`.
     width: Pixels = Pixels.fromRaw(0),
@@ -218,9 +217,9 @@ pub const Transmit = struct {
     height: Pixels = Pixels.fromRaw(0),
     /// The `S` key: how many bytes to read. Required for a compressed PNG,
     /// and the way to read part of a file or a shared memory object.
-    size: GraphicsBytes = GraphicsBytes.fromRaw(0),
+    size: Bytes = Bytes.fromRaw(0),
     /// The `O` key: where in the file or object to start reading.
-    offset: GraphicsBytes = GraphicsBytes.fromRaw(0),
+    offset: Bytes = Bytes.fromRaw(0),
     /// The `o` key: the payload is zlib-deflated before it is base64 encoded.
     /// Deflate the pixels first and hand the result to `transmit`.
     compressed: bool = false,
@@ -228,17 +227,17 @@ pub const Transmit = struct {
     /// its data away before other images when it is short of room.
     transient: bool = false,
     /// The `q` key.
-    quiet: GraphicsQuiet = .answers,
+    quiet: Quiet = .answers,
 };
 
 /// A command that shows an image already sent: `a=p`.
 pub const Place = struct {
     /// Which image to show.
-    image: GraphicsImage = .none,
+    image: Image = .none,
     /// Where it goes and how much of it is drawn.
     placement: Placement = .{},
     /// The `q` key.
-    quiet: GraphicsQuiet = .answers,
+    quiet: Quiet = .answers,
 };
 
 /// What a delete command names, as the `d` key spells it.
@@ -259,7 +258,7 @@ pub const DeleteTarget = union(enum) {
     at_cursor,
     /// `d=f`: the animation frames of an image. The only animation this file
     /// reaches, because deleting frames needs none of the frame keys.
-    frames: GraphicsImage,
+    frames: Image,
     /// `d=p`: every placement over one cell, counting from one.
     cell: struct { col: u32, row: u32 },
     /// `d=q`: every placement over one cell at one z-index.
@@ -283,7 +282,7 @@ pub const Delete = struct {
     free: bool = false,
     /// The `q` key. A program tidying up on the way out wants `.silent`:
     /// there is nobody left to read the answer.
-    quiet: GraphicsQuiet = .answers,
+    quiet: Quiet = .answers,
 };
 
 //=========================================================================
@@ -299,7 +298,7 @@ pub const Delete = struct {
 
 /// How arriving pixels land on the pixels already there, as the `X` key of a
 /// frame and the `C` key of a composition spell it.
-pub const GraphicsCompose = enum(u8) {
+pub const Blend = enum(u8) {
     /// The protocol's default: the arriving pixels are alpha blended onto
     /// what is under them.
     blend = 0,
@@ -310,7 +309,7 @@ pub const GraphicsCompose = enum(u8) {
 
 /// A colour with an alpha channel: the `Y` key of a frame, which fills the
 /// pixels that frame's own data does not cover.
-pub const GraphicsColor = extern struct {
+pub const Color = extern struct {
     r: u8 = 0,
     g: u8 = 0,
     b: u8 = 0,
@@ -320,7 +319,7 @@ pub const GraphicsColor = extern struct {
 
     /// The one number the protocol carries the colour as, `0xRRGGBBAA`:
     /// red in the most significant byte and alpha in the least.
-    pub fn rgba(color: GraphicsColor) u32 {
+    pub fn rgba(color: Color) u32 {
         return (@as(u32, color.r) << 24) |
             (@as(u32, color.g) << 16) |
             (@as(u32, color.b) << 8) |
@@ -365,32 +364,32 @@ pub const Frame = struct {
     /// The `y` key: the same vertically.
     y: Pixels = Pixels.fromRaw(0),
     /// The `X` key.
-    compose: GraphicsCompose = .blend,
+    compose: Blend = .blend,
     /// The `Y` key: what the canvas is filled with when `base` is zero.
-    background: GraphicsColor = .{},
+    background: Color = .{},
     /// The `z` key: how many milliseconds this frame is shown before the
     /// next one. Zero takes the terminal's own default, and a negative gap
     /// makes the frame *gapless* -- never shown, and useful only as the
     /// canvas another frame is built on.
     gap: i32 = 0,
     /// The `f` key.
-    format: GraphicsFormat = .rgba,
+    format: Format = .rgba,
     /// The `t` key.
-    medium: GraphicsMedium = .direct,
+    medium: Medium = .direct,
     /// The `s` key: the width in pixels of the rectangle being sent, which
     /// is the image's own width when the frame covers all of it.
     width: Pixels = Pixels.fromRaw(0),
     /// The `v` key: its height.
     height: Pixels = Pixels.fromRaw(0),
     /// The `S` key: how many bytes to read.
-    size: GraphicsBytes = GraphicsBytes.fromRaw(0),
+    size: Bytes = Bytes.fromRaw(0),
     /// The `O` key: where in the file or object to start reading.
-    offset: GraphicsBytes = GraphicsBytes.fromRaw(0),
+    offset: Bytes = Bytes.fromRaw(0),
     /// The `o` key: the payload is zlib-deflated before it is base64
     /// encoded.
     compressed: bool = false,
     /// The `q` key.
-    quiet: GraphicsQuiet = .answers,
+    quiet: Quiet = .answers,
 };
 
 /// A command that plays, stops or steps an image's animation: `a=a`.
@@ -418,7 +417,7 @@ pub const Animate = struct {
     /// less one. Stopping resets the count.
     loops: u32 = 0,
     /// The `q` key.
-    quiet: GraphicsQuiet = .answers,
+    quiet: Quiet = .answers,
 };
 
 /// A command that copies a rectangle of pixels from one frame of an image
@@ -451,9 +450,9 @@ pub const Compose = struct {
     /// The `h` key: their height.
     height: Pixels = Pixels.fromRaw(0),
     /// The `C` key.
-    compose: GraphicsCompose = .blend,
+    compose: Blend = .blend,
     /// The `q` key.
-    quiet: GraphicsQuiet = .answers,
+    quiet: Quiet = .answers,
 };
 
 //=========================================================================
@@ -480,17 +479,17 @@ comptime {
 // Writing a command.
 //=========================================================================
 
-/// One command's `key=value` list being built up.
-///
-/// The comma goes before each key but the first, so a command with no keys
-/// at all writes none -- which `\x1b_Ga=d\x1b\\` needs and a default-valued
-/// command relies on.
 /// Whether an identity or a count is not zero, which the protocol spells by
 /// leaving its key out.
 fn present(value: anytype) bool {
     return value != @TypeOf(value).fromRaw(0);
 }
 
+/// One command's `key=value` list being built up.
+///
+/// The comma goes before each key but the first, so a command with no keys
+/// at all writes none -- which `\x1b_Ga=d\x1b\\` needs and a default-valued
+/// command relies on.
 const Keys = struct {
     w: *Writer,
     any: bool = false,
@@ -543,7 +542,7 @@ fn writePlacement(k: *Keys, p: Placement) Writer.Error!void {
 }
 
 /// Writes which image a command names: `i` or `I`, or neither.
-fn writeImage(k: *Keys, image: GraphicsImage) Writer.Error!void {
+fn writeImage(k: *Keys, image: Image) Writer.Error!void {
     switch (image) {
         .none => {},
         .id => |v| try k.int('i', v.raw()),
@@ -605,7 +604,7 @@ fn writeTransmit(k: *Keys, cmd: Transmit) Writer.Error!void {
 ///
 /// Nothing is flushed and nothing else may be written in between: the
 /// protocol requires the chunks of one image to be consecutive.
-pub fn transmitImage(w: *Writer, cmd: Transmit, data: []const u8) Writer.Error!void {
+pub fn transmit(w: *Writer, cmd: Transmit, data: []const u8) Writer.Error!void {
     var offset: usize = 0;
     var first = true;
     while (true) {
@@ -634,7 +633,7 @@ pub fn transmitImage(w: *Writer, cmd: Transmit, data: []const u8) Writer.Error!v
 ///
 /// The placement lands at the cursor, so move the cursor first. There is no
 /// payload and so no `;`.
-pub fn placeImage(w: *Writer, cmd: Place) Writer.Error!void {
+pub fn place(w: *Writer, cmd: Place) Writer.Error!void {
     try w.writeAll(seq.apc ++ "G");
     var keys: Keys = .{ .w = w };
     try keys.char('a', 'p');
@@ -645,7 +644,7 @@ pub fn placeImage(w: *Writer, cmd: Place) Writer.Error!void {
 }
 
 /// Takes images or placements off the screen: `APC G a=d,... ST`.
-pub fn deleteImage(w: *Writer, cmd: Delete) Writer.Error!void {
+pub fn delete(w: *Writer, cmd: Delete) Writer.Error!void {
     try w.writeAll(seq.apc ++ "G");
     var keys: Keys = .{ .w = w };
     try keys.char('a', 'd');
@@ -713,8 +712,8 @@ fn writeDeleteTarget(k: *Keys, target: DeleteTarget, free: bool) Writer.Error!vo
 /// `queryDeviceAttributes`, as with every other question here: a terminal
 /// without the protocol says nothing at all. DA1 proves the input path works,
 /// but only the caller's timeout or quiescence period says this went unanswered.
-pub fn queryGraphics(w: *Writer, id: QueryImageId) Writer.Error!void {
-    try transmitImage(w, .{
+pub fn query(w: *Writer, id: QueryImageId) Writer.Error!void {
+    try transmit(w, .{
         .action = .query,
         .image = .{ .id = ImageId.fromRaw(id.raw()) },
         .format = .rgb,
@@ -746,7 +745,7 @@ fn writeFrame(k: *Keys, cmd: Frame) Writer.Error!void {
 }
 
 /// Sends one animation frame: `APC G a=f,... ; <base64> ST`, chunked by the
-/// same rule as `transmitImage`.
+/// same rule as `transmit`.
 ///
 /// The one difference from an image is on the wire rather than in the call:
 /// the protocol requires `a=f` on every chunk of a frame, not only on the
@@ -785,8 +784,8 @@ pub fn transmitFrame(w: *Writer, cmd: Frame, data: []const u8) Writer.Error!void
 ///
 /// There is no payload and so no `;`. A command the terminal accepts is
 /// answered with nothing at all, whatever `quiet` says; a refusal comes
-/// back as `parseGraphicsResponse` reads it.
-pub fn animateImage(w: *Writer, cmd: Animate) Writer.Error!void {
+/// back as `parse` reads it.
+pub fn animate(w: *Writer, cmd: Animate) Writer.Error!void {
     try w.writeAll(seq.apc ++ "G");
     var keys: Keys = .{ .w = w };
     try keys.char('a', 'a');
@@ -805,7 +804,7 @@ pub fn animateImage(w: *Writer, cmd: Animate) Writer.Error!void {
 ///
 /// The cheap way to change part of a frame, because the pixels are already
 /// in the terminal: no payload, and so no `;`.
-pub fn composeFrames(w: *Writer, cmd: Compose) Writer.Error!void {
+pub fn compose(w: *Writer, cmd: Compose) Writer.Error!void {
     try w.writeAll(seq.apc ++ "G");
     var keys: Keys = .{ .w = w };
     try keys.char('a', 'c');
@@ -1002,7 +1001,7 @@ comptime {
 //=========================================================================
 
 /// What a terminal says about a kitty graphics command it was sent.
-pub const GraphicsResponse = struct {
+pub const Response = struct {
     /// The image id the response is about, the `i=` key, as the command that
     /// prompted it gave. Null when the command carried none.
     id: ?ImageId = null,
@@ -1020,7 +1019,7 @@ pub const GraphicsResponse = struct {
 
     /// Whether the terminal accepted the command. Anything other than exactly
     /// `OK` is a refusal, and `message` says which.
-    pub fn ok(response: GraphicsResponse) bool {
+    pub fn ok(response: Response) bool {
         return std.mem.eql(u8, response.message, "OK");
     }
 };
@@ -1037,13 +1036,13 @@ pub const GraphicsResponse = struct {
 /// with no keys at all is valid, and so is an empty message. Returns null for
 /// anything else. `bytes` must be exactly the sequence, with nothing before
 /// or after it.
-pub inline fn parseGraphicsResponse(bytes: []const u8) ?GraphicsResponse {
+pub inline fn parse(bytes: []const u8) ?Response {
     if (!std.mem.startsWith(u8, bytes, seq.apc)) return null;
     var rest: []const u8 = bytes[seq.apc.len..];
     if (rest.len == 0 or rest[0] != 'G') return null;
     rest = rest[1..];
 
-    var response: GraphicsResponse = .{ .message = "" };
+    var response: Response = .{ .message = "" };
     var seen: u64 = 0;
     while (rest.len != 0 and rest[0] != ';') {
         const bit = letterBit(rest[0]) orelse return null;
@@ -1240,7 +1239,7 @@ fn keyAnimationImage(c: Command) ?AnimationImage {
     return null;
 }
 
-fn keyQuiet(c: Command) ?GraphicsQuiet {
+fn keyQuiet(c: Command) ?Quiet {
     return switch (keyInt(c, 'q') orelse return null) {
         0 => .answers,
         1 => .failures,
@@ -1249,7 +1248,7 @@ fn keyQuiet(c: Command) ?GraphicsQuiet {
     };
 }
 
-fn keyFormat(c: Command) ?GraphicsFormat {
+fn keyFormat(c: Command) ?Format {
     if (c.get('f') == null) return .rgba;
     return switch (keyInt(c, 'f') orelse return null) {
         24 => .rgb,
@@ -1259,7 +1258,7 @@ fn keyFormat(c: Command) ?GraphicsFormat {
     };
 }
 
-fn keyMedium(c: Command) ?GraphicsMedium {
+fn keyMedium(c: Command) ?Medium {
     const value = c.get('t') orelse return .direct;
     if (value.len != 1) return null;
     return switch (value[0]) {
@@ -1271,7 +1270,7 @@ fn keyMedium(c: Command) ?GraphicsMedium {
     };
 }
 
-fn keyCompose(c: Command, name: u8) ?GraphicsCompose {
+fn keyCompose(c: Command, name: u8) ?Blend {
     return switch (keyInt(c, name) orelse return null) {
         0 => .blend,
         1 => .overwrite,
@@ -1279,7 +1278,7 @@ fn keyCompose(c: Command, name: u8) ?GraphicsCompose {
     };
 }
 
-fn keyColor(c: Command, name: u8) ?GraphicsColor {
+fn keyColor(c: Command, name: u8) ?Color {
     const value = keyInt(c, name) orelse return null;
     return .{
         .r = @truncate(value >> 24),
@@ -1313,8 +1312,8 @@ fn readAnimation(bytes: []const u8) ?Animation {
             .medium = keyMedium(c) orelse return null,
             .width = Pixels.fromRaw(keyInt(c, 's') orelse return null),
             .height = Pixels.fromRaw(keyInt(c, 'v') orelse return null),
-            .size = GraphicsBytes.fromRaw(keyInt(c, 'S') orelse return null),
-            .offset = GraphicsBytes.fromRaw(keyInt(c, 'O') orelse return null),
+            .size = Bytes.fromRaw(keyInt(c, 'S') orelse return null),
+            .offset = Bytes.fromRaw(keyInt(c, 'O') orelse return null),
             .compressed = std.mem.eql(u8, c.get('o') orelse "", "z"),
             .quiet = quiet,
         } },
@@ -1372,7 +1371,7 @@ test "a plain transmit writes only the keys that are not at their default" {
     var out: Writer.Allocating = .init(std.testing.allocator);
     defer out.deinit();
 
-    try transmitImage(&out.writer, .{ .image = .{ .id = ImageId.fromRaw(31) }, .width = Pixels.fromRaw(1), .height = Pixels.fromRaw(1) }, "abc");
+    try transmit(&out.writer, .{ .image = .{ .id = ImageId.fromRaw(31) }, .width = Pixels.fromRaw(1), .height = Pixels.fromRaw(1) }, "abc");
     try std.testing.expectEqualStrings("\x1b_Gi=31,s=1,v=1;YWJj\x1b\\", out.written());
     try expectCommand(out.written(), &.{ "i=31", "s=1", "v=1" }, "abc");
 }
@@ -1381,14 +1380,14 @@ test "a transmit with every key writes them in the documented order" {
     var out: Writer.Allocating = .init(std.testing.allocator);
     defer out.deinit();
 
-    try transmitImage(&out.writer, .{
+    try transmit(&out.writer, .{
         .image = .{ .number = ImageNumber.fromRaw(13) },
         .format = .png,
         .medium = .shared_memory,
         .width = Pixels.fromRaw(10),
         .height = Pixels.fromRaw(20),
-        .size = GraphicsBytes.fromRaw(80),
-        .offset = GraphicsBytes.fromRaw(10),
+        .size = Bytes.fromRaw(80),
+        .offset = Bytes.fromRaw(10),
         .compressed = true,
         .transient = true,
         .quiet = .silent,
@@ -1403,7 +1402,7 @@ test "a transmit with every key writes them in the documented order" {
 }
 
 test "every format and every medium writes its own value" {
-    const formats = [_]struct { f: GraphicsFormat, bytes: []const u8 }{
+    const formats = [_]struct { f: Format, bytes: []const u8 }{
         .{ .f = .rgb, .bytes = "\x1b_Gf=24;\x1b\\" },
         .{ .f = .rgba, .bytes = "\x1b_G;\x1b\\" },
         .{ .f = .png, .bytes = "\x1b_Gf=100;\x1b\\" },
@@ -1411,11 +1410,11 @@ test "every format and every medium writes its own value" {
     for (formats) |case| {
         var out: Writer.Allocating = .init(std.testing.allocator);
         defer out.deinit();
-        try transmitImage(&out.writer, .{ .format = case.f }, "");
+        try transmit(&out.writer, .{ .format = case.f }, "");
         try std.testing.expectEqualStrings(case.bytes, out.written());
     }
 
-    const media = [_]struct { m: GraphicsMedium, bytes: []const u8 }{
+    const media = [_]struct { m: Medium, bytes: []const u8 }{
         .{ .m = .direct, .bytes = "\x1b_G;\x1b\\" },
         .{ .m = .file, .bytes = "\x1b_Gt=f;\x1b\\" },
         .{ .m = .temporary_file, .bytes = "\x1b_Gt=t;\x1b\\" },
@@ -1424,13 +1423,13 @@ test "every format and every medium writes its own value" {
     for (media) |case| {
         var out: Writer.Allocating = .init(std.testing.allocator);
         defer out.deinit();
-        try transmitImage(&out.writer, .{ .medium = case.m }, "");
+        try transmit(&out.writer, .{ .medium = case.m }, "");
         try std.testing.expectEqualStrings(case.bytes, out.written());
     }
 }
 
 test "every quiet level writes its own value, and the default writes none" {
-    const cases = [_]struct { q: GraphicsQuiet, bytes: []const u8 }{
+    const cases = [_]struct { q: Quiet, bytes: []const u8 }{
         .{ .q = .answers, .bytes = "\x1b_Ga=p\x1b\\" },
         .{ .q = .failures, .bytes = "\x1b_Ga=p,q=1\x1b\\" },
         .{ .q = .silent, .bytes = "\x1b_Ga=p,q=2\x1b\\" },
@@ -1438,7 +1437,7 @@ test "every quiet level writes its own value, and the default writes none" {
     for (cases) |case| {
         var out: Writer.Allocating = .init(std.testing.allocator);
         defer out.deinit();
-        try placeImage(&out.writer, .{ .quiet = case.q });
+        try place(&out.writer, .{ .quiet = case.q });
         try std.testing.expectEqualStrings(case.bytes, out.written());
     }
 }
@@ -1447,7 +1446,7 @@ test "a transmit that displays writes a=T and the placement keys" {
     var out: Writer.Allocating = .init(std.testing.allocator);
     defer out.deinit();
 
-    try transmitImage(&out.writer, .{
+    try transmit(&out.writer, .{
         .action = .{ .display = .{ .id = PlacementId.fromRaw(1), .columns = Cells.fromRaw(78), .rows = Cells.fromRaw(26), .z = -3, .keep_cursor = true } },
         .image = .{ .id = ImageId.fromRaw(6) },
         .width = Pixels.fromRaw(4),
@@ -1464,7 +1463,7 @@ test "a payload that fits writes one sequence and no m key" {
     defer out.deinit();
 
     const data: [chunk_bytes]u8 = @splat(0xab);
-    try transmitImage(&out.writer, .{ .image = .{ .id = ImageId.fromRaw(1) } }, &data);
+    try transmit(&out.writer, .{ .image = .{ .id = ImageId.fromRaw(1) } }, &data);
 
     var commands: Commands = .{ .rest = out.written() };
     const only = commands.next().?;
@@ -1478,7 +1477,7 @@ test "a payload one byte too long is split, and the chunks obey the rule" {
     defer out.deinit();
 
     const data: [chunk_bytes + 1]u8 = @splat(0xcd);
-    try transmitImage(&out.writer, .{ .image = .{ .id = ImageId.fromRaw(1) }, .quiet = .silent }, &data);
+    try transmit(&out.writer, .{ .image = .{ .id = ImageId.fromRaw(1) }, .quiet = .silent }, &data);
 
     var commands: Commands = .{ .rest = out.written() };
     const first = commands.next().?;
@@ -1502,7 +1501,7 @@ test "a chunked transmit carries the image back byte for byte" {
 
     var out: Writer.Allocating = .init(std.testing.allocator);
     defer out.deinit();
-    try transmitImage(&out.writer, .{ .image = .{ .id = ImageId.fromRaw(9) }, .width = Pixels.fromRaw(32), .height = Pixels.fromRaw(32) }, &data);
+    try transmit(&out.writer, .{ .image = .{ .id = ImageId.fromRaw(9) }, .width = Pixels.fromRaw(32), .height = Pixels.fromRaw(32) }, &data);
 
     var joined: std.ArrayList(u8) = .empty;
     defer joined.deinit(std.testing.allocator);
@@ -1524,7 +1523,7 @@ test "an empty payload still writes one sequence" {
     var out: Writer.Allocating = .init(std.testing.allocator);
     defer out.deinit();
 
-    try transmitImage(&out.writer, .{}, "");
+    try transmit(&out.writer, .{}, "");
     try std.testing.expectEqualStrings("\x1b_G;\x1b\\", out.written());
     try expectCommand(out.written(), &.{}, "");
 }
@@ -1533,7 +1532,7 @@ test "place writes a=p and the placement, and no payload at all" {
     var out: Writer.Allocating = .init(std.testing.allocator);
     defer out.deinit();
 
-    try placeImage(&out.writer, .{
+    try place(&out.writer, .{
         .image = .{ .id = ImageId.fromRaw(6) },
         .placement = .{ .id = PlacementId.fromRaw(1), .columns = Cells.fromRaw(78), .rows = Cells.fromRaw(26), .z = -3, .keep_cursor = true },
         .quiet = .silent,
@@ -1550,7 +1549,7 @@ test "every placement key is written, in the documented order" {
     var out: Writer.Allocating = .init(std.testing.allocator);
     defer out.deinit();
 
-    try placeImage(&out.writer, .{
+    try place(&out.writer, .{
         .image = .{ .number = ImageNumber.fromRaw(3) },
         .placement = .{
             .id = PlacementId.fromRaw(1),
@@ -1582,7 +1581,7 @@ test "a virtual placement is the Unicode placeholder's prototype" {
     var out: Writer.Allocating = .init(std.testing.allocator);
     defer out.deinit();
 
-    try placeImage(&out.writer, .{
+    try place(&out.writer, .{
         .image = .{ .id = ImageId.fromRaw(42) },
         .placement = .{ .virtual = true, .columns = Cells.fromRaw(2), .rows = Cells.fromRaw(2) },
         .quiet = .silent,
@@ -1604,8 +1603,8 @@ test "the same image id and placement id twice is a move, not a second image" {
         .placement = .{ .id = PlacementId.fromRaw(1), .columns = Cells.fromRaw(20), .rows = Cells.fromRaw(6), .z = -1, .keep_cursor = true },
         .quiet = .silent,
     };
-    try placeImage(&out.writer, at);
-    try placeImage(&out.writer, at);
+    try place(&out.writer, at);
+    try place(&out.writer, at);
 
     const one = "\x1b_Ga=p,q=2,i=6,p=1,c=20,r=6,z=-1,C=1\x1b\\";
     try std.testing.expectEqualStrings(one ++ one, out.written());
@@ -1614,7 +1613,7 @@ test "the same image id and placement id twice is a move, not a second image" {
     // terminal choose.
     var numbered: Writer.Allocating = .init(std.testing.allocator);
     defer numbered.deinit();
-    try placeImage(&numbered.writer, .{
+    try place(&numbered.writer, .{
         .image = .{ .number = ImageNumber.fromRaw(13) },
         .placement = .{ .id = PlacementId.fromRaw(1), .keep_cursor = true },
     });
@@ -1633,7 +1632,7 @@ test "the z-index is written on both sides of zero, and not at zero" {
     for (cases) |case| {
         var out: Writer.Allocating = .init(std.testing.allocator);
         defer out.deinit();
-        try placeImage(&out.writer, .{ .image = .{ .id = ImageId.fromRaw(1) }, .placement = .{ .z = case.z } });
+        try place(&out.writer, .{ .image = .{ .id = ImageId.fromRaw(1) }, .placement = .{ .z = case.z } });
         try std.testing.expectEqualStrings(case.bytes, out.written());
 
         const command = readCommand(out.written()).?;
@@ -1647,13 +1646,13 @@ test "the cursor policy is written only when it is not the protocol's own" {
     // is written.
     var moves: Writer.Allocating = .init(std.testing.allocator);
     defer moves.deinit();
-    try placeImage(&moves.writer, .{ .image = .{ .id = ImageId.fromRaw(1) }, .placement = .{ .keep_cursor = false } });
+    try place(&moves.writer, .{ .image = .{ .id = ImageId.fromRaw(1) }, .placement = .{ .keep_cursor = false } });
     try std.testing.expectEqualStrings("\x1b_Ga=p,i=1\x1b\\", moves.written());
     try std.testing.expect(readCommand(moves.written()).?.get('C') == null);
 
     var stays: Writer.Allocating = .init(std.testing.allocator);
     defer stays.deinit();
-    try placeImage(&stays.writer, .{ .image = .{ .id = ImageId.fromRaw(1) }, .placement = .{ .keep_cursor = true } });
+    try place(&stays.writer, .{ .image = .{ .id = ImageId.fromRaw(1) }, .placement = .{ .keep_cursor = true } });
     try std.testing.expectEqualStrings("\x1b_Ga=p,i=1,C=1\x1b\\", stays.written());
     try std.testing.expectEqualStrings("1", readCommand(stays.written()).?.get('C').?);
 }
@@ -1661,12 +1660,12 @@ test "the cursor policy is written only when it is not the protocol's own" {
 test "a file and a shared memory object send a path, a size and an offset" {
     var file: Writer.Allocating = .init(std.testing.allocator);
     defer file.deinit();
-    try transmitImage(&file.writer, .{
+    try transmit(&file.writer, .{
         .image = .{ .id = ImageId.fromRaw(2) },
         .format = .png,
         .medium = .file,
-        .size = GraphicsBytes.fromRaw(4096),
-        .offset = GraphicsBytes.fromRaw(128),
+        .size = Bytes.fromRaw(4096),
+        .offset = Bytes.fromRaw(128),
     }, "/tmp/tty-graphics-protocol-1.png");
     try std.testing.expectEqualStrings(
         "\x1b_Gi=2,f=100,t=f,S=4096,O=128;L3RtcC90dHktZ3JhcGhpY3MtcHJvdG9jb2wtMS5wbmc=\x1b\\",
@@ -1680,13 +1679,13 @@ test "a file and a shared memory object send a path, a size and an offset" {
 
     var shm: Writer.Allocating = .init(std.testing.allocator);
     defer shm.deinit();
-    try transmitImage(&shm.writer, .{
+    try transmit(&shm.writer, .{
         .image = .{ .id = ImageId.fromRaw(3) },
         .medium = .shared_memory,
         .width = Pixels.fromRaw(10),
         .height = Pixels.fromRaw(2),
-        .size = GraphicsBytes.fromRaw(80),
-        .offset = GraphicsBytes.fromRaw(10),
+        .size = Bytes.fromRaw(80),
+        .offset = Bytes.fromRaw(10),
         .compressed = true,
     }, "/morse-1");
     try expectCommand(
@@ -1697,7 +1696,7 @@ test "a file and a shared memory object send a path, a size and an offset" {
 
     var temp: Writer.Allocating = .init(std.testing.allocator);
     defer temp.deinit();
-    try transmitImage(&temp.writer, .{
+    try transmit(&temp.writer, .{
         .medium = .temporary_file,
         .quiet = .failures,
     }, "/tmp/tty-graphics-protocol-2");
@@ -1723,7 +1722,7 @@ test "delete writes every target the protocol names" {
     for (cases) |case| {
         var out: Writer.Allocating = .init(std.testing.allocator);
         defer out.deinit();
-        try deleteImage(&out.writer, .{ .target = case.target });
+        try delete(&out.writer, .{ .target = case.target });
         try std.testing.expectEqualStrings(case.bytes, out.written());
         try std.testing.expect(readCommand(out.written()) != null);
     }
@@ -1746,7 +1745,7 @@ test "freeing the data is the same target in its capital spelling" {
     for (cases) |case| {
         var out: Writer.Allocating = .init(std.testing.allocator);
         defer out.deinit();
-        try deleteImage(&out.writer, .{ .target = case.target, .free = true });
+        try delete(&out.writer, .{ .target = case.target, .free = true });
         const command = readCommand(out.written()).?;
         try std.testing.expectEqualStrings(case.letter, command.get('d').?);
     }
@@ -1756,15 +1755,15 @@ test "the delete a renderer runs on the way out says nothing back" {
     var out: Writer.Allocating = .init(std.testing.allocator);
     defer out.deinit();
 
-    try deleteImage(&out.writer, .{ .target = .{ .image = .{ .id = ImageId.fromRaw(6), .placement = PlacementId.fromRaw(1) } }, .quiet = .silent });
+    try delete(&out.writer, .{ .target = .{ .image = .{ .id = ImageId.fromRaw(6), .placement = PlacementId.fromRaw(1) } }, .quiet = .silent });
     try std.testing.expectEqualStrings("\x1b_Ga=d,q=2,d=i,i=6,p=1\x1b\\", out.written());
 }
 
-test "queryGraphics is a one-pixel image the terminal answers and forgets" {
+test "query is a one-pixel image the terminal answers and forgets" {
     var out: Writer.Allocating = .init(std.testing.allocator);
     defer out.deinit();
 
-    try queryGraphics(&out.writer, try QueryImageId.fromRaw(31));
+    try query(&out.writer, try QueryImageId.fromRaw(31));
     try std.testing.expectEqualStrings("\x1b_Ga=q,i=31,f=24,s=1,v=1;AAAA\x1b\\", out.written());
     try expectCommand(out.written(), &.{ "a=q", "i=31", "f=24", "s=1", "v=1" }, &.{ 0, 0, 0 });
 }
@@ -1795,8 +1794,8 @@ test "a frame with every key writes them in the documented order" {
         .medium = .shared_memory,
         .width = Pixels.fromRaw(100),
         .height = Pixels.fromRaw(200),
-        .size = GraphicsBytes.fromRaw(60000),
-        .offset = GraphicsBytes.fromRaw(16),
+        .size = Bytes.fromRaw(60000),
+        .offset = Bytes.fromRaw(16),
         .compressed = true,
         .quiet = .silent,
     }, "/name");
@@ -1841,9 +1840,9 @@ test "the gap of a frame is written on both sides of zero, and not at zero" {
 test "the background colour is the protocol's own 32-bit RGBA" {
     // Both numbers are the protocol's worked examples: opaque red, and a
     // green that is a little over half transparent.
-    try std.testing.expectEqual(@as(u32, 4278190335), (GraphicsColor{ .r = 0xff, .a = 0xff }).rgba());
-    try std.testing.expectEqual(@as(u32, 16711816), (GraphicsColor{ .g = 0xff, .a = 0x88 }).rgba());
-    try std.testing.expectEqual(@as(u32, 0), (GraphicsColor{}).rgba());
+    try std.testing.expectEqual(@as(u32, 4278190335), (Color{ .r = 0xff, .a = 0xff }).rgba());
+    try std.testing.expectEqual(@as(u32, 16711816), (Color{ .g = 0xff, .a = 0x88 }).rgba());
+    try std.testing.expectEqual(@as(u32, 0), (Color{}).rgba());
 
     var out: Writer.Allocating = .init(std.testing.allocator);
     defer out.deinit();
@@ -1905,7 +1904,7 @@ test "animation control writes the state, the frame, the gap, the current frame 
     var out: Writer.Allocating = .init(std.testing.allocator);
     defer out.deinit();
 
-    try animateImage(&out.writer, .{
+    try animate(&out.writer, .{
         .image = .{ .id = ImageId.fromRaw(7) },
         .state = .running,
         .frame = 3,
@@ -1924,13 +1923,13 @@ test "animation control writes the state, the frame, the gap, the current frame 
     // seven, which is the only way the root frame ever gets one.
     var gap: Writer.Allocating = .init(std.testing.allocator);
     defer gap.deinit();
-    try animateImage(&gap.writer, .{ .image = .{ .id = ImageId.fromRaw(7) }, .frame = 3, .gap = 48 });
+    try animate(&gap.writer, .{ .image = .{ .id = ImageId.fromRaw(7) }, .frame = 3, .gap = 48 });
     try std.testing.expectEqualStrings("\x1b_Ga=a,i=7,r=3,z=48\x1b\\", gap.written());
 
     // And the one a client-driven animation sends per tick.
     var step: Writer.Allocating = .init(std.testing.allocator);
     defer step.deinit();
-    try animateImage(&step.writer, .{ .image = .{ .id = ImageId.fromRaw(3) }, .current = 7 });
+    try animate(&step.writer, .{ .image = .{ .id = ImageId.fromRaw(3) }, .current = 7 });
     try std.testing.expectEqualStrings("\x1b_Ga=a,i=3,c=7\x1b\\", step.written());
 }
 
@@ -1944,7 +1943,7 @@ test "every animation state writes its own value, and the default writes none" {
     for (cases) |case| {
         var out: Writer.Allocating = .init(std.testing.allocator);
         defer out.deinit();
-        try animateImage(&out.writer, .{ .image = .{ .id = ImageId.fromRaw(1) }, .state = case.state });
+        try animate(&out.writer, .{ .image = .{ .id = ImageId.fromRaw(1) }, .state = case.state });
         try std.testing.expectEqualStrings(case.bytes, out.written());
         try std.testing.expectEqual(case.state, readAnimation(out.written()).?.animate.state);
     }
@@ -1956,7 +1955,7 @@ test "composing frames writes both frames, both rectangles and the mode" {
     var out: Writer.Allocating = .init(std.testing.allocator);
     defer out.deinit();
 
-    try composeFrames(&out.writer, .{
+    try compose(&out.writer, .{
         .image = .{ .id = ImageId.fromRaw(1) },
         .source = 7,
         .destination = 9,
@@ -1979,7 +1978,7 @@ test "composing frames writes both frames, both rectangles and the mode" {
     // The whole image, replaced rather than blended, quietly.
     var whole: Writer.Allocating = .init(std.testing.allocator);
     defer whole.deinit();
-    try composeFrames(&whole.writer, .{
+    try compose(&whole.writer, .{
         .image = .{ .number = ImageNumber.fromRaw(4) },
         .source = 1,
         .destination = 2,
@@ -2005,8 +2004,8 @@ test "every animation command reads back as the command that wrote it" {
             .medium = .file,
             .width = Pixels.fromRaw(7),
             .height = Pixels.fromRaw(8),
-            .size = GraphicsBytes.fromRaw(9),
-            .offset = GraphicsBytes.fromRaw(11),
+            .size = Bytes.fromRaw(9),
+            .offset = Bytes.fromRaw(11),
             .compressed = true,
             .quiet = .failures,
         } },
@@ -2041,8 +2040,8 @@ test "every animation command reads back as the command that wrote it" {
         defer out.deinit();
         switch (command) {
             .frame => |cmd| try transmitFrame(&out.writer, cmd, ""),
-            .animate => |cmd| try animateImage(&out.writer, cmd),
-            .compose => |cmd| try composeFrames(&out.writer, cmd),
+            .animate => |cmd| try animate(&out.writer, cmd),
+            .compose => |cmd| try compose(&out.writer, cmd),
         }
         try std.testing.expectEqualDeep(command, readAnimation(out.written()).?);
     }
@@ -2074,8 +2073,8 @@ test "fuzz the animation round trip" {
                 .{ .id = ImageId.fromRaw(b) }
             else
                 .{ .number = ImageNumber.fromRaw(c) };
-            const quiet: GraphicsQuiet = @fromBackingInt(@intCast(@as(u8, @truncate(a >> 2)) % 3));
-            const mode: GraphicsCompose = if (a & 0x10 != 0) .overwrite else .blend;
+            const quiet: Quiet = @fromBackingInt(@intCast(@as(u8, @truncate(a >> 2)) % 3));
+            const mode: Blend = if (a & 0x10 != 0) .overwrite else .blend;
 
             const commands = [_]Animation{
                 .{ .frame = .{
@@ -2105,8 +2104,8 @@ test "fuzz the animation round trip" {
                     },
                     .width = Pixels.fromRaw(c),
                     .height = Pixels.fromRaw(d),
-                    .size = GraphicsBytes.fromRaw(e),
-                    .offset = GraphicsBytes.fromRaw(b),
+                    .size = Bytes.fromRaw(e),
+                    .offset = Bytes.fromRaw(b),
                     .compressed = a & 0x200 != 0,
                     .quiet = quiet,
                 } },
@@ -2139,8 +2138,8 @@ test "fuzz the animation round trip" {
                 var w: Writer = .fixed(&buffer);
                 switch (command) {
                     .frame => |cmd| try transmitFrame(&w, cmd, ""),
-                    .animate => |cmd| try animateImage(&w, cmd),
-                    .compose => |cmd| try composeFrames(&w, cmd),
+                    .animate => |cmd| try animate(&w, cmd),
+                    .compose => |cmd| try compose(&w, cmd),
                 }
                 try std.testing.expectEqualDeep(command, readAnimation(w.buffered()).?);
             }
@@ -2342,7 +2341,7 @@ test "fuzz the transmit round trip" {
         fn holds(data: []const u8) !void {
             var out: Writer.Allocating = .init(std.testing.allocator);
             defer out.deinit();
-            try transmitImage(&out.writer, .{ .image = .{ .id = ImageId.fromRaw(1) }, .quiet = .silent }, data);
+            try transmit(&out.writer, .{ .image = .{ .id = ImageId.fromRaw(1) }, .quiet = .silent }, data);
 
             var joined: std.ArrayList(u8) = .empty;
             defer joined.deinit(std.testing.allocator);
@@ -2388,60 +2387,60 @@ fn borrows(outer: []const u8, inner: []const u8) bool {
     return at >= start and at + inner.len <= start + outer.len;
 }
 
-test "parseGraphicsResponse reads an acknowledgement and a refusal" {
-    const accepted = parseGraphicsResponse("\x1b_Gi=31;OK\x1b\\").?;
+test "parse reads an acknowledgement and a refusal" {
+    const accepted = parse("\x1b_Gi=31;OK\x1b\\").?;
     try std.testing.expectEqual(@as(?ImageId, ImageId.fromRaw(31)), accepted.id);
     try std.testing.expectEqual(@as(?ImageNumber, null), accepted.number);
     try std.testing.expectEqual(@as(?PlacementId, null), accepted.placement);
     try std.testing.expectEqualStrings("OK", accepted.message);
     try std.testing.expect(accepted.ok());
 
-    const refused = parseGraphicsResponse("\x1b_Gi=31;ENOENT:No such file\x1b\\").?;
+    const refused = parse("\x1b_Gi=31;ENOENT:No such file\x1b\\").?;
     try std.testing.expectEqual(@as(?ImageId, ImageId.fromRaw(31)), refused.id);
     try std.testing.expectEqualStrings("ENOENT:No such file", refused.message);
     try std.testing.expect(!refused.ok());
 }
 
-test "parseGraphicsResponse reads every key it names" {
-    const response = parseGraphicsResponse("\x1b_Gi=1,I=2,p=3;OK\x1b\\").?;
+test "parse reads every key it names" {
+    const response = parse("\x1b_Gi=1,I=2,p=3;OK\x1b\\").?;
     try std.testing.expectEqual(@as(?ImageId, ImageId.fromRaw(1)), response.id);
     try std.testing.expectEqual(@as(?ImageNumber, ImageNumber.fromRaw(2)), response.number);
     try std.testing.expectEqual(@as(?PlacementId, PlacementId.fromRaw(3)), response.placement);
 }
 
-test "parseGraphicsResponse reads past keys it does not name" {
+test "parse reads past keys it does not name" {
     // The protocol adds keys; a response carrying one is still a response.
-    const response = parseGraphicsResponse("\x1b_Gi=31,q=2,z=0,p=7;OK\x1b\\").?;
+    const response = parse("\x1b_Gi=31,q=2,z=0,p=7;OK\x1b\\").?;
     try std.testing.expectEqual(@as(?ImageId, ImageId.fromRaw(31)), response.id);
     try std.testing.expectEqual(@as(?PlacementId, PlacementId.fromRaw(7)), response.placement);
     try std.testing.expectEqual(@as(?ImageNumber, null), response.number);
 }
 
-test "parseGraphicsResponse reads a response with no keys and one with no message" {
-    const keyless = parseGraphicsResponse("\x1b_G;OK\x1b\\").?;
+test "parse reads a response with no keys and one with no message" {
+    const keyless = parse("\x1b_G;OK\x1b\\").?;
     try std.testing.expectEqual(@as(?ImageId, null), keyless.id);
     try std.testing.expectEqualStrings("OK", keyless.message);
     try std.testing.expect(keyless.ok());
 
-    const silent = parseGraphicsResponse("\x1b_Gi=31;\x1b\\").?;
+    const silent = parse("\x1b_Gi=31;\x1b\\").?;
     try std.testing.expectEqual(@as(usize, 0), silent.message.len);
     try std.testing.expect(!silent.ok());
 }
 
-test "parseGraphicsResponse accepts BEL where a terminal uses it instead of ST" {
-    const response = parseGraphicsResponse("\x1b_GI=99;EBADF:bad file descriptor\x07").?;
+test "parse accepts BEL where a terminal uses it instead of ST" {
+    const response = parse("\x1b_GI=99;EBADF:bad file descriptor\x07").?;
     try std.testing.expectEqual(@as(?ImageNumber, ImageNumber.fromRaw(99)), response.number);
     try std.testing.expectEqualStrings("EBADF:bad file descriptor", response.message);
 }
 
-test "parseGraphicsResponse borrows the message from the bytes it was given" {
+test "parse borrows the message from the bytes it was given" {
     const bytes = "\x1b_Gi=31;OK\x1b\\";
-    const response = parseGraphicsResponse(bytes).?;
+    const response = parse(bytes).?;
     try std.testing.expect(borrows(bytes, response.message));
     try std.testing.expectEqual(bytes.ptr + 8, response.message.ptr);
 }
 
-test "parseGraphicsResponse returns null on anything it does not recognise" {
+test "parse returns null on anything it does not recognise" {
     const rejected = [_][]const u8{
         "", // nothing at all
         "\x1b_Gi=31;OK", // no terminator
@@ -2467,17 +2466,17 @@ test "parseGraphicsResponse returns null on anything it does not recognise" {
         "\x1b_Gi=4294967296;OK\x1b\\", // an id too large for its field
     };
     for (rejected) |bytes| {
-        try std.testing.expect(parseGraphicsResponse(bytes) == null);
+        try std.testing.expect(parse(bytes) == null);
     }
 }
 
-test "parseGraphicsResponse survives a number long enough to overflow" {
-    try std.testing.expect(parseGraphicsResponse("\x1b_Gi=99999999999999999999;OK\x1b\\") == null);
-    try std.testing.expect(parseGraphicsResponse("\x1b_GI=99999999999999999999;OK\x1b\\") == null);
-    try std.testing.expect(parseGraphicsResponse("\x1b_Gp=99999999999999999999;OK\x1b\\") == null);
+test "parse survives a number long enough to overflow" {
+    try std.testing.expect(parse("\x1b_Gi=99999999999999999999;OK\x1b\\") == null);
+    try std.testing.expect(parse("\x1b_GI=99999999999999999999;OK\x1b\\") == null);
+    try std.testing.expect(parse("\x1b_Gp=99999999999999999999;OK\x1b\\") == null);
 }
 
-test "fuzz parseGraphicsResponse" {
+test "fuzz parse" {
     // The property: no input panics or overflows, the message is always a
     // sub-slice of the bytes it was read from, and the same bytes parse the
     // same way twice. The message is free-form and this package writes no
@@ -2499,11 +2498,11 @@ test "fuzz parseGraphicsResponse" {
     };
     const property = struct {
         fn holds(bytes: []const u8) !void {
-            const response = parseGraphicsResponse(bytes) orelse return;
+            const response = parse(bytes) orelse return;
             try std.testing.expect(borrows(bytes, response.message));
             try std.testing.expect(response.message.len <= bytes.len);
 
-            const again = parseGraphicsResponse(bytes).?;
+            const again = parse(bytes).?;
             try std.testing.expectEqual(response.id, again.id);
             try std.testing.expectEqual(response.number, again.number);
             try std.testing.expectEqual(response.placement, again.placement);
@@ -2531,17 +2530,17 @@ test "graphics domains retain scalar layout and nonzero probe bounds" {
         std.debug.assert(ImageId != ImageNumber);
         std.debug.assert(ImageId != PlacementId);
         std.debug.assert(ImageId != QueryImageId);
-        std.debug.assert(GraphicsBytes != ImageId);
+        std.debug.assert(Bytes != ImageId);
         std.debug.assert(Pixels != Cells);
-        std.debug.assert(Pixels != GraphicsBytes);
+        std.debug.assert(Pixels != Bytes);
         std.debug.assert(@sizeOf(ImageId) == @sizeOf(u32));
         std.debug.assert(@alignOf(ImageId) == @alignOf(u32));
         std.debug.assert(@sizeOf(Placement) == 60);
-        std.debug.assert(@sizeOf(GraphicsBytes) == @sizeOf(u32));
+        std.debug.assert(@sizeOf(Bytes) == @sizeOf(u32));
     }
     try std.testing.expectError(error.InvalidId, QueryImageId.fromRaw(0));
     try std.testing.expectEqual(std.math.maxInt(u32), (try QueryImageId.fromRaw(std.math.maxInt(u32))).raw());
-    const reply = parseGraphicsResponse("\x1b_Gi=4294967295,I=0,p=0;OK\x1b\\").?;
+    const reply = parse("\x1b_Gi=4294967295,I=0,p=0;OK\x1b\\").?;
     try std.testing.expectEqual(ImageId.fromRaw(std.math.maxInt(u32)), reply.id.?);
     try std.testing.expectEqual(ImageNumber.fromRaw(0), reply.number.?);
     try std.testing.expectEqual(PlacementId.fromRaw(0), reply.placement.?);

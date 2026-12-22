@@ -189,7 +189,7 @@ pub const Probe = struct {
 
         if (p.kitty_keyboard) try mode.kittyKeyboardQuery(w);
         if (p.modify_other_keys) try mode.queryModifyKeys(w, .other_keys);
-        if (p.graphics) try graphics.queryGraphics(w, p.graphics_id);
+        if (p.graphics) try graphics.query(w, p.graphics_id);
         if (p.sixel_registers) try sixels.querySixelGraphics(w, .color_registers, .current);
         if (p.sixel_geometry) try sixels.querySixelGraphics(w, .geometry, .current);
         if (p.extra_cursors) try multicursor.queryExtraCursorSupport(w);
@@ -271,7 +271,7 @@ pub fn matches(reply: []const u8, question: Probe.Question) bool {
             r.resource == .other_keys
         else
             false,
-        .graphics => graphics.parseGraphicsResponse(reply) != null,
+        .graphics => graphics.parse(reply) != null,
         .sixel_registers => sixelGraphicsFor(reply, .color_registers),
         .sixel_geometry => sixelGraphicsFor(reply, .geometry),
         .extra_cursors => multicursor.parseExtraCursorSupport(reply) != null,
@@ -460,7 +460,7 @@ fn writeOne(w: *Writer, question: Probe.Question, graphics_id: graphics.QueryIma
         .sixel_cursor_right => try query.queryMode(w, mode.sixelCursorRight.number),
         .kitty_keyboard => try mode.kittyKeyboardQuery(w),
         .modify_other_keys => try mode.queryModifyKeys(w, .other_keys),
-        .graphics => try graphics.queryGraphics(w, graphics_id),
+        .graphics => try graphics.query(w, graphics_id),
         .sixel_registers => try sixels.querySixelGraphics(w, .color_registers, .current),
         .sixel_geometry => try sixels.querySixelGraphics(w, .geometry, .current),
         .extra_cursors => try multicursor.queryExtraCursorSupport(w),

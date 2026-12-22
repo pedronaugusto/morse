@@ -80,7 +80,7 @@ pub const Context = struct {
     mixed: []u8,
     grid_mixed: []u8,
     text: []u8,
-    command: morse.Transmit,
+    command: morse.graphics.Transmit,
     numbers: [8]u32 = .{ 4294967295, 7, 1, 65535, 200, 300, 1, 128 },
     buffer: [64]u8 = undefined,
     storage: [16 * 1024]u8 = undefined,
@@ -96,10 +96,10 @@ pub const Context = struct {
         const pixels = try gpa.alloc(u8, side * side * 4);
         errdefer gpa.free(pixels);
         for (pixels, 0..) |*byte, i| byte.* = @truncate(i *% 131 +% 17);
-        const command: morse.Transmit = .{ .image = .{ .id = morse.ImageId.fromRaw(1) }, .width = morse.Pixels.fromRaw(side), .height = morse.Pixels.fromRaw(side) };
+        const command: morse.graphics.Transmit = .{ .image = .{ .id = morse.graphics.ImageId.fromRaw(1) }, .width = morse.graphics.Pixels.fromRaw(side), .height = morse.graphics.Pixels.fromRaw(side) };
         var output: Writer.Allocating = .init(gpa);
         defer output.deinit();
-        try morse.transmitImage(&output.writer, command, pixels);
+        try morse.graphics.transmit(&output.writer, command, pixels);
         const sink = try gpa.alloc(u8, output.written().len + 64);
         errdefer gpa.free(sink);
         const mixed = try mixedInput(gpa, if (smoke) 4 * 1024 else 1024 * 1024);
@@ -137,9 +137,9 @@ pub const Context = struct {
         try formatter_out.print("\x1b[{d};{d}H", .{ context.numbers[0], context.numbers[3] });
         try expect(std.mem.eql(u8, out.buffered(), formatter_out.buffered()));
         var image: Writer = .fixed(context.sink);
-        try morse.transmitImage(&image, context.command, context.pixels);
+        try morse.graphics.transmit(&image, context.command, context.pixels);
         const payload = std.base64.standard.Encoder.calcSize(context.pixels.len);
-        const chunks = (context.pixels.len + morse.graphics_chunk_bytes - 1) / morse.graphics_chunk_bytes;
+        const chunks = (context.pixels.len + morse.graphics.chunk_bytes - 1) / morse.graphics.chunk_bytes;
         var first_keys: [64]u8 = undefined;
         const first = try std.mem.print(&first_keys, "i=1,s={d},v={d},m=1", .{ context.command.width.raw(), context.command.height.raw() });
         const framing = "\x1b_".len + 1 + 1 + "\x1b\\".len;
@@ -196,7 +196,7 @@ pub const Context = struct {
     pub fn transmit(context: *Context, units: u64) WorkloadError!void {
         for (0..units) |_| {
             var out: Writer = .fixed(context.sink);
-            try morse.transmitImage(&out, context.command, context.pixels);
+            try morse.graphics.transmit(&out, context.command, context.pixels);
             std.mem.doNotOptimizeAway(out.buffered().len);
         }
     }
