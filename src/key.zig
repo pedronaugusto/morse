@@ -5,7 +5,7 @@
 //! in a buffer the caller owns. It has to: a key arrives as up to a
 //! few dozen bytes and a read can end anywhere, so something has to remember
 //! half a sequence until the rest of it arrives. `KeyParser` is that
-//! something. `ConsoleDecoder` separately holds the state of console records
+//! something. `win32.Decoder` separately holds the state of console records
 //! that arrive through the Windows record interface rather than this stream.
 //!
 //! Four keyboard protocols reach a program through the same byte stream and
@@ -285,7 +285,7 @@ pub const KeyParser = struct {
     /// while the rest of it arrives: the halves of a surrogate pair, and the
     /// keypad digits of an Alt composition. Win32 input mode only; every
     /// other protocol spells a character in one sequence.
-    console: win32.ConsoleState = .{},
+    console: win32.State = .{},
     /// Private: the tail of a sequence too long for the buffer, still being skipped.
     skipping: ?Skipping = null,
     /// Private: how many bytes of that sequence have been dropped so far.
@@ -678,7 +678,7 @@ fn ready(event: Event, len: usize) Decoded {
 }
 
 /// Reads one event off the front of `bytes`, which is never empty.
-fn decode(bytes: []const u8, report_key_up: bool, console: *win32.ConsoleState) Decoded {
+fn decode(bytes: []const u8, report_key_up: bool, console: *win32.State) Decoded {
     aegis.assert.invariant(bytes.len != 0, "bytes.len != 0");
     if (bytes[0] == seq.esc) return decodeEscape(bytes, report_key_up, console);
     return decodeRun(bytes);
@@ -768,7 +768,7 @@ pub const setText = @import("key/event.zig").setText;
 /// Reads a sequence introduced by `ESC`, which is every sequence there is —
 /// and also alt, which terminals spell by putting an `ESC` in front of the
 /// key's own bytes.
-fn decodeEscape(bytes: []const u8, report_key_up: bool, console: *win32.ConsoleState) Decoded {
+fn decodeEscape(bytes: []const u8, report_key_up: bool, console: *win32.State) Decoded {
     // A lone ESC is both the Escape key and the start of everything else.
     // Nothing in the stream resolves that, so it waits; see KeyParser.flush.
     if (bytes.len == 1) return .incomplete;
@@ -899,7 +899,7 @@ fn rxvtCursorKey(final: u8) ?Key {
 /// marker, an intermediate byte, or more parameters than this parser holds is
 /// still a sequence whose length is known, so it comes back whole as
 /// `Event.unhandled` rather than being resynchronised byte by byte.
-fn decodeCsi(bytes: []const u8, report_key_up: bool, console: *win32.ConsoleState) Decoded {
+fn decodeCsi(bytes: []const u8, report_key_up: bool, console: *win32.State) Decoded {
     // A final immediately after CSI has no parameters to scan or copy.
     // M is deliberately absent: its three X10 fields still need framing.
     if (bytes.len > 2 and bytes[2] >= 0x40 and bytes[2] <= 0x7e) {
@@ -1021,14 +1021,14 @@ const Win32Report = union(enum) {
 ///
 /// `console` is where a character that takes more than one record is held:
 /// the halves of a surrogate pair, and the keypad digits of an Alt
-/// composition. See `win32.ConsoleState`.
+/// composition. See `win32.State`.
 ///
 /// Every field is optional and every one has a documented default: zero for
 /// the virtual key, the scan code, the character and the key-down flag, zero
 /// for the control-key state, and one for the repeat count. A field too large
 /// for the record's own type is not a record this package hands back, so the
 /// sequence comes out whole instead.
-fn win32Event(params: Params, console: *win32.ConsoleState) ?Win32Report {
+fn win32Event(params: Params, console: *win32.State) ?Win32Report {
     if (params.count > 6) return null;
 
     const vk = aegis.int.cast(u16, params.get(0, 0) orelse 0) catch return null;
@@ -2676,7 +2676,7 @@ const Frame = struct { start: usize, len: usize };
 
 /// Every sequence `decode` frames out of `bytes`, in order.
 fn frameWithParser(bytes: []const u8, out: []Frame) []Frame {
-    var console: win32.ConsoleState = .{};
+    var console: win32.State = .{};
     var frames: usize = 0;
     var i: usize = 0;
     while (i < bytes.len and frames < out.len) {
@@ -3197,7 +3197,7 @@ test "win32 input mode carries every modifier combination the encoding has" {
 
             // A keypad digit with Alt and nothing else is a digit of an
             // Alt composition, and is held back rather than reported; see
-            // `win32.ConsoleState`.
+            // `win32.State`.
             const composing = state == alt and case.vk >= 0x60 and case.vk <= 0x69;
             if (composing) continue;
 
@@ -3532,7 +3532,7 @@ test "a win32 sequence and a console record decode to the same key" {
                 .{ case.vk, state },
             );
             const from_bytes = oneKey(bytes) orelse return error.TestExpectedEqual;
-            var records: win32.ConsoleDecoder = .{};
+            var records: win32.Decoder = .{};
             var events = records.feed(.{ .key = .{
                 .key_down = true,
                 .virtual_key_code = case.vk,
@@ -3546,7 +3546,7 @@ test "a win32 sequence and a console record decode to the same key" {
     // And with a character in the field, where the layout has already been
     // applied and the text comes with it.
     const typed = oneKey("\x1b[65;30;97;1;0;1_").?;
-    var typed_records: win32.ConsoleDecoder = .{};
+    var typed_records: win32.Decoder = .{};
     var typed_events = typed_records.feed(.{ .key = .{
         .key_down = true,
         .virtual_key_code = 'A',
@@ -3573,7 +3573,7 @@ test "the unsided Ctrl and Alt are the right-hand keys when the enhanced bit say
         const bytes = try std.mem.print(&buffer, "\x1b[{d};0;0;1;{d};1_", .{ case.vk, case.state });
         const from_bytes = oneKey(bytes) orelse return error.TestExpectedEqual;
         try std.testing.expectEqual(case.key, from_bytes.key);
-        var records: win32.ConsoleDecoder = .{};
+        var records: win32.Decoder = .{};
         var events = records.feed(.{ .key = .{
             .key_down = true,
             .virtual_key_code = case.vk,

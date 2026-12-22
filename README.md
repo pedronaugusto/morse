@@ -91,7 +91,7 @@ both with ghostty's encoder and names where kitty and ghostty differ. With
 every kitty flag set, `KeyParser` reads back what `encodeKey` wrote as the
 key it was written from.
 
-`ConsoleDecoder` accepts Windows console records without reading a console handle. It
+`console.Decoder` accepts Windows console records without reading a console handle. It
 maintains keyboard and mouse state, including held Ctrl records and UTF-16 surrogate
 pairs. Release events are available when the input protocol reports them.
 

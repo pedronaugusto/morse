@@ -13,7 +13,7 @@
 //!
 //! `KeyParser` remembers half a sequence between reads in a buffer the caller
 //! owns and can see. It decides where a sequence ends, then reads the keys,
-//! mouse reports and replies that share that stream. `ConsoleDecoder` holds
+//! mouse reports and replies that share that stream. `console.Decoder` holds
 //! the keyboard and mouse state of Windows console records; those records
 //! arrive already framed. Neither owns a handle or reads input itself.
 //!
@@ -46,7 +46,6 @@ const strings = @import("strings.zig");
 const stripping = @import("strip.zig");
 const style = @import("style.zig");
 const tcap = @import("tcap.zig");
-const win32 = @import("win32.zig");
 
 //=========================================================================
 // Titles and hyperlinks.
@@ -533,26 +532,10 @@ pub const encodeKey = key_encode.encodeKey;
 // The Windows console keyboard.
 //=========================================================================
 
-/// A `KEY_EVENT_RECORD`, declared here rather than imported.
-pub const ConsoleKeyRecord = win32.ConsoleKeyRecord;
-/// A `MOUSE_EVENT_RECORD`, declared here rather than imported.
-pub const ConsoleMouseRecord = win32.ConsoleMouseRecord;
-/// A `WINDOW_BUFFER_SIZE_RECORD`, declared here rather than imported.
-pub const ConsoleSizeRecord = win32.ConsoleSizeRecord;
-/// One `INPUT_RECORD`, as the union its event type selects.
-pub const ConsoleRecord = win32.ConsoleRecord;
-/// What a console record turned out to be.
-pub const ConsoleEvent = win32.ConsoleEvent;
-/// The events one console record stands for, in order.
-pub const ConsoleEvents = win32.ConsoleEvents;
-/// Console input records turned into keys, mouse reports and resizes.
-pub const ConsoleDecoder = win32.ConsoleDecoder;
-/// What a console keyboard has to remember between records.
-pub const ConsoleState = win32.ConsoleState;
-/// What one console key record turned out to be.
-pub const ConsoleKey = win32.ConsoleKey;
-/// The bits of a console `dwControlKeyState`.
-pub const ControlKeyState = win32.ControlKeyState;
+/// Console input records turned into keys, mouse reports and resizes: the
+/// record types, declared here rather than imported, and the `Decoder` that
+/// reads them.
+pub const console = @import("win32.zig");
 
 //=========================================================================
 // Asking the terminal what it is.
@@ -1182,31 +1165,31 @@ test "the root module re-exports what the README promises" {
     try std.testing.expect(event.key.mods.ctrl);
     try std.testing.expectEqual(@as(usize, 0), parser.pending().len);
 
-    const record: ConsoleRecord = .{ .key = .{
+    const record: console.Record = .{ .key = .{
         .key_down = true,
         .virtual_key_code = 0x25,
-        .control_key_state = ControlKeyState.shift,
+        .control_key_state = console.ControlKeyState.shift,
     } };
-    var records: ConsoleDecoder = .{};
-    var from_key: ConsoleEvents = records.feed(record);
-    const console: ConsoleEvent = from_key.next().?;
-    try std.testing.expectEqual(Key.left, console.key.key);
-    try std.testing.expect(console.key.mods.shift);
-    try std.testing.expectEqual(@as(?ConsoleEvent, null), from_key.next());
+    var records: console.Decoder = .{};
+    var from_key: console.Events = records.feed(record);
+    const pressed_key: console.Event = from_key.next().?;
+    try std.testing.expectEqual(Key.left, pressed_key.key.key);
+    try std.testing.expect(pressed_key.key.mods.shift);
+    try std.testing.expectEqual(@as(?console.Event, null), from_key.next());
 
-    const moved: ConsoleMouseRecord = .{ .x = 3, .y = 4, .button_state = 1 };
-    const sized: ConsoleSizeRecord = .{ .cols = 80, .rows = 24 };
+    const moved: console.MouseRecord = .{ .x = 3, .y = 4, .button_state = 1 };
+    const sized: console.SizeRecord = .{ .cols = 80, .rows = 24 };
     var from_mouse = records.feed(.{ .mouse = moved });
     var from_size = records.feed(.{ .window_buffer_size = sized });
     var from_other = records.feed(.other);
     try std.testing.expectEqual(@as(u32, 4), from_mouse.next().?.mouse.x);
     try std.testing.expectEqual(@as(u32, 24), from_size.next().?.resize.rows);
-    try std.testing.expectEqual(@as(?ConsoleEvent, null), from_other.next());
-    try std.testing.expectEqual(@as(?ConsoleEvent, null), records.flush());
+    try std.testing.expectEqual(@as(?console.Event, null), from_other.next());
+    try std.testing.expectEqual(@as(?console.Event, null), records.flush());
     records.reset();
 
-    var console_state: ConsoleState = .{};
-    const half: ConsoleKey = console_state.decode(0, 0xd83d, 0, true);
+    var console_state: console.State = .{};
+    const half: console.Key = console_state.decode(0, 0xd83d, 0, true);
     try std.testing.expect(half == .held);
     try std.testing.expectEqual(
         Key{ .char = 0x1f642 },

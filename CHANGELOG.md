@@ -6,6 +6,14 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Breaking
+
+- **The Windows console names are in `morse.console`**, without the prefix the namespace says: `ConsoleKeyRecord` is
+  `console.KeyRecord`, `ConsoleMouseRecord` `console.MouseRecord`, `ConsoleSizeRecord` `console.SizeRecord`,
+  `ConsoleRecord` `console.Record`, `ConsoleEvent` `console.Event`, `ConsoleEvents` `console.Events`, `ConsoleDecoder`
+  `console.Decoder`, `ConsoleState` `console.State`, `ConsoleKey` `console.Key`, and `ControlKeyState`
+  `console.ControlKeyState`. Fields, signatures and what each does are the same.
+
 ## [0.9.1] - 2026-12-20
 
 ### Changed
