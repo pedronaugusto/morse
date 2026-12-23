@@ -3698,6 +3698,13 @@ test "win32 input mode reads the character composed with Alt and the keypad" {
     try std.testing.expectEqual(@as(?Event, null), composed.next());
 }
 
+test "win32 input mode reads a control code composed with Alt as the key it names" {
+    const enter = oneKey("\x1b[18;56;13;0;0;1_").?;
+    try std.testing.expectEqual(Key.enter, enter.key);
+    try std.testing.expectEqual(Kind.press, enter.kind);
+    try std.testing.expectEqualStrings("", enter.text());
+}
+
 test "AltGr astral text in win32 input mode keeps the character" {
     var storage: [KeyParser.min_buffer]u8 = undefined;
     var parser: KeyParser = .init(&storage);

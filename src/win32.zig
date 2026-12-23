@@ -258,11 +258,12 @@ pub const State = struct {
     /// records and is paired. A character composed by holding Alt and typing
     /// digits on the keypad arrives on the Alt key **coming up**, with the
     /// keypad digits themselves carrying nothing, so those are held and the
-    /// character is reported as a press. And AltGr sets the right-Alt bit
-    /// and a control bit together, which is indistinguishable from control
-    /// and alt except that it also produced a character — so a record with
-    /// right Alt, a control bit and a character of its own is reported as
-    /// the character, with neither modifier.
+    /// character is reported as a press; a control code composed that way is
+    /// the key it is everywhere else, 13 being enter. And AltGr sets the
+    /// right-Alt bit and a control bit together, which is indistinguishable
+    /// from control and alt except that it also produced a character — so a
+    /// record with right Alt, a control bit and a character of its own is
+    /// reported as the character, with neither modifier.
     pub fn decode(st: *State, vk: u16, uc: u16, control_key_state: u32, down: bool) Key {
         const alt_down = control_key_state &
             (ControlKeyState.left_alt | ControlKeyState.right_alt) != 0;
@@ -276,6 +277,10 @@ pub const State = struct {
             st.high_surrogate = null;
             st.high_surrogate_is_alt_composed = false;
             var ev: KeyEvent = .{ .key = .{ .char = uc }, .kind = .press };
+            if (uc < 0x20 or uc == 0x7f) {
+                ev.key = key.asciiKey(@intCast(uc), &ev.mods);
+                return .{ .key = ev };
+            }
             var utf8: [4]u8 = undefined;
             const n = std.unicode.utf8Encode(@intCast(uc), &utf8) catch 0;
             if (n != 0) key.setText(&ev, utf8[0..n]);
@@ -1065,6 +1070,28 @@ test "a record reads the character composed with Alt and the keypad" {
     } }).?;
     try std.testing.expectEqual(key.Key.kp_1, chord.key.key);
     try std.testing.expect(chord.key.mods.alt and chord.key.mods.ctrl);
+}
+
+test "a control code composed with Alt and the keypad is the key it names" {
+    const cases = [_]struct { unit: u16, key: key.Key, mods: Modifiers }{
+        .{ .unit = 0x08, .key = .backspace, .mods = .{ .ctrl = true } },
+        .{ .unit = 0x09, .key = .tab, .mods = .{} },
+        .{ .unit = 0x0d, .key = .enter, .mods = .{} },
+        .{ .unit = 0x1b, .key = .escape, .mods = .{} },
+        .{ .unit = 0x7f, .key = .backspace, .mods = .{} },
+        .{ .unit = 0x01, .key = .{ .char = 'a' }, .mods = .{ .ctrl = true } },
+    };
+    for (cases) |case| {
+        const ev = oneRecord(.{ .key = .{
+            .key_down = false,
+            .virtual_key_code = 0x12,
+            .unicode_char = case.unit,
+        } }, false).?.key;
+        try std.testing.expectEqual(case.key, ev.key);
+        try std.testing.expectEqual(case.mods, ev.mods);
+        try std.testing.expectEqual(key.Kind.press, ev.kind);
+        try std.testing.expectEqualStrings("", ev.text());
+    }
 }
 
 test "an astral character composed with Alt is a press" {

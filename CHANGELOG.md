@@ -73,6 +73,7 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   alt and keypad 7 is `ESC 7`, control and keypad enter is control and enter.
 - `Color.fit` weighs green as the redmean formula does, twice what it did, so a colour that differs from an entry
   mostly in green is no longer taken as near it: `rgb(50, 90, 50)` is bright black among xterm's sixteen, not black.
+- A control code composed with Alt and the keypad on Windows is the key it names: Alt and 013 is `Key.enter`.
 - A C0 control inside a control sequence or a short escape no longer cuts it: `strip` and `Stripper` keep the control
   and take the whole sequence out, and `parseCsi` frames it to its final byte.
 - `CAN` and `SUB` cancel a control string, as a terminal reads them: `parseControlString` ends it in front of them,
