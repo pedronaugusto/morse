@@ -274,6 +274,10 @@ pub const KeyParser = struct {
     /// dropped unless this is set. It changes nothing about the other
     /// protocols: a kitty release arrives only when the terminal was asked
     /// for event types, and is always reported.
+    ///
+    /// A character composed with Alt and the keypad comes as a press either
+    /// way, and stands for the release of the Alt key; the digits it was
+    /// typed with are reported neither down nor up.
     report_key_up: bool = false,
     /// Whether SGR mouse reports are in pixels, which is mode 1016 and not
     /// something the report itself says: the encoding is the same as 1006.

@@ -221,10 +221,11 @@ pub const Key = union(enum) {
 
 /// What a console keyboard has to remember between records.
 ///
-/// One field, and it is there because a console sends a character outside
-/// the basic multilingual plane as two records, each carrying half a UTF-16
-/// surrogate pair. Neither half is a codepoint, so neither is a key; held
-/// together they are one.
+/// A console sends a character outside the basic multilingual plane as two
+/// records, each carrying half a UTF-16 surrogate pair. Neither half is a
+/// codepoint, so neither is a key; held together they are one. And a keypad
+/// digit typed into an Alt composition is not a key going down, so its
+/// coming up is not one either.
 ///
 /// `KeyParser` keeps one of these for the sequences mode 9001 sends, and
 /// `Decoder` keeps one for the records a program reads itself. Both
@@ -237,12 +238,14 @@ pub const State = struct {
     /// Whether the pending high half arrived as a character composed on an
     /// Alt key-up record and must therefore become a press when completed.
     high_surrogate_is_alt_composed: bool = false,
+    /// The keypad digits that went down as part of an Alt composition and
+    /// have not come up, one bit a digit from 0.
+    composing_digits: u10 = 0,
 
-    /// Forgets a half-arrived character. What a program calls when the
-    /// console has been reset underneath it.
+    /// Forgets a half-arrived character and the digits of a composition.
+    /// What a program calls when the console has been reset underneath it.
     pub fn reset(st: *State) void {
-        st.high_surrogate = null;
-        st.high_surrogate_is_alt_composed = false;
+        st.* = .{};
     }
 
     /// One key event, from either shape, as a `KeyEvent`.
@@ -259,11 +262,15 @@ pub const State = struct {
     /// digits on the keypad arrives on the Alt key **coming up**, with the
     /// keypad digits themselves carrying nothing, so those are held and the
     /// character is reported as a press; a control code composed that way is
-    /// the key it is everywhere else, 13 being enter. And AltGr sets the
-    /// right-Alt bit and a control bit together, which is indistinguishable
-    /// from control and alt except that it also produced a character — so a
-    /// record with right Alt, a control bit and a character of its own is
-    /// reported as the character, with neither modifier.
+    /// the key it is everywhere else, 13 being enter. A digit held that way
+    /// is held as it comes up too, before the Alt key or after it, and the
+    /// character stands for the Alt key's release, which has no event of its
+    /// own: a program that tracks held keys takes Alt as up when a character
+    /// comes without `Modifiers.alt`. And AltGr sets the right-Alt bit and a
+    /// control bit together, which is indistinguishable from control and alt
+    /// except that it also produced a character — so a record with right
+    /// Alt, a control bit and a character of its own is reported as the
+    /// character, with neither modifier.
     pub fn decode(st: *State, vk: u16, uc: u16, control_key_state: u32, down: bool) Key {
         const alt_down = control_key_state &
             (ControlKeyState.left_alt | ControlKeyState.right_alt) != 0;
@@ -290,11 +297,19 @@ pub const State = struct {
         // A keypad digit with Alt held and nothing else is one digit of that
         // composition, not a keypress of its own. Alt and nothing else:
         // control or shift alongside it makes a chord, which is reported.
-        const shift_down = control_key_state & ControlKeyState.shift != 0;
-        if (down and alt_down and !ctrl_down and !shift_down and
-            vk >= 0x60 and vk <= 0x69 and uc == 0)
-        {
-            return .held;
+        // The digit coming up belongs to whatever it went down as.
+        if (vk >= 0x60 and vk <= 0x69) {
+            const digit = @as(u10, 1) << @intCast(vk - 0x60);
+            const shift_down = control_key_state & ControlKeyState.shift != 0;
+            const composing = if (down)
+                alt_down and !ctrl_down and !shift_down and uc == 0
+            else
+                st.composing_digits & digit != 0;
+            st.composing_digits &= ~digit;
+            if (composing) {
+                if (down) st.composing_digits |= digit;
+                return .held;
+            }
         }
 
         var unit = uc;
@@ -504,7 +519,8 @@ pub const Decoder = struct {
     ///
     /// The character composed with Alt and the keypad is reported either
     /// way: it rides a key-up record, but what it is is a keypress, so it
-    /// comes out as one.
+    /// comes out as one, and no release of the Alt key comes with it. The
+    /// digits it was typed with are reported neither down nor up.
     report_key_up: bool = false,
     /// A left-Ctrl press held for `altgr_window` in case the right-Alt
     /// half of AltGr follows it. Another key, mouse or size record settles
@@ -1070,6 +1086,51 @@ test "a record reads the character composed with Alt and the keypad" {
     } }).?;
     try std.testing.expectEqual(key.Key.kp_1, chord.key.key);
     try std.testing.expect(chord.key.mods.alt and chord.key.mods.ctrl);
+}
+
+test "a keypad digit of an Alt composition is reported neither down nor up" {
+    const Step = struct { vk: u16, unit: u16 = 0, state: u32 = 0, down: bool, want: ?KeyEvent = null };
+    const alt = ControlKeyState.left_alt;
+    const alt_press: KeyEvent = .{ .key = .left_alt, .mods = .{ .alt = true } };
+    var composed: KeyEvent = .{ .key = .{ .char = 0xe9 } };
+    key.setText(&composed, "\u{e9}");
+
+    const runs = [_][]const Step{
+        // Each digit up before the Alt key.
+        &.{
+            .{ .vk = 0x12, .state = alt, .down = true, .want = alt_press },
+            .{ .vk = 0x61, .state = alt, .down = true },
+            .{ .vk = 0x61, .state = alt, .down = false },
+            .{ .vk = 0x12, .unit = 0xe9, .down = false, .want = composed },
+        },
+        // The last digit up after it.
+        &.{
+            .{ .vk = 0x12, .state = alt, .down = true, .want = alt_press },
+            .{ .vk = 0x61, .state = alt, .down = true },
+            .{ .vk = 0x12, .unit = 0xe9, .down = false, .want = composed },
+            .{ .vk = 0x61, .down = false },
+        },
+        // A digit that went down before Alt was a keypress, and is released.
+        &.{
+            .{ .vk = 0x61, .down = true, .want = .{ .key = .kp_1 } },
+            .{ .vk = 0x12, .state = alt, .down = true, .want = alt_press },
+            .{ .vk = 0x61, .state = alt, .down = false, .want = .{ .key = .kp_1, .mods = .{ .alt = true }, .kind = .release } },
+        },
+    };
+    for (runs) |run| {
+        var decoder: Decoder = .{ .report_key_up = true };
+        for (run) |step| {
+            const event = single(&decoder, .{ .key = .{
+                .key_down = step.down,
+                .virtual_key_code = step.vk,
+                .unicode_char = step.unit,
+                .control_key_state = step.state,
+            } });
+            const got: ?KeyEvent = if (event) |e| e.key else null;
+            try std.testing.expectEqual(step.want, got);
+        }
+        try std.testing.expectEqual(@as(u10, 0), decoder.state.composing_digits);
+    }
 }
 
 test "a control code composed with Alt and the keypad is the key it names" {
