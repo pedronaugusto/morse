@@ -6,8 +6,8 @@
 //! control strings (`OSC`, `DCS`, `SOS`, `PM`, `APC`) and the short escapes
 //! -- framed by the same code as `parseCsi` and `parseControlString`, and
 //! the C1 controls, U+0080 to U+009F, whether spelled as UTF-8 or as a
-//! lone byte that is not UTF-8. A UTF-8 terminal reads neither form of C1
-//! as the start of a sequence, so what follows one is text here too. The C0
+//! lone byte that is not UTF-8. Terminals differ on whether a C1 control
+//! begins a sequence; here it does not, and what follows one is text. The C0
 //! controls stay: a newline, a tab and a carriage return are part of what
 //! was printed, and `printable` removes them when they are not wanted. That
 //! holds for one inside a control sequence or a short escape too, which a
@@ -70,12 +70,12 @@ pub const Stripper = struct {
             var joined: [4]u8 = undefined;
             const held = s.held[0..s.held_len];
             @memcpy(joined[0..held.len], held);
-            const need = std.unicode.utf8ByteSequenceLength(held[0]) catch unreachable; // glint-ignore: Z026 -- held is written only from a prefix accepted by codepoint
+            const need = std.unicode.utf8ByteSequenceLength(held[0]) catch unreachable; // glint-ignore: Z026 -- held is written only from a prefix accepted by utf8.codepoint
             aegis.assert.invariant(held.len < need, "held.len < need");
             const take = @min(need - held.len, bytes.len);
             @memcpy(joined[held.len..][0..take], bytes[0..take]);
             const have = held.len + take;
-            switch (codepoint(joined[0..have])) {
+            switch (utf8.codepoint(joined[0..have])) {
                 .partial => {
                     @memcpy(s.held[0..have], joined[0..have]);
                     s.held_len = @intCast(have);
@@ -176,7 +176,7 @@ pub const Stripper = struct {
         aegis.assert.invariant(s.held_len <= s.held.len, "s.held_len <= s.held.len");
         if (s.held_len != 0) {
             aegis.assert.invariant(s.state == .text, "s.state == .text");
-            aegis.assert.invariant(codepoint(s.held[0..s.held_len]) == .partial, "codepoint(s.held[0..s.held_len]) == .partial");
+            aegis.assert.invariant(utf8.codepoint(s.held[0..s.held_len]) == .partial, "utf8.codepoint(s.held[0..s.held_len]) == .partial");
         }
     }
 
@@ -223,7 +223,7 @@ pub const Stripper = struct {
                 return i + 1;
             }
             // Past ASCII: one codepoint.
-            switch (codepoint(bytes[i..])) {
+            switch (utf8.codepoint(bytes[i..])) {
                 .text => |n| {
                     try w.writeAll(bytes[i..][0..n]);
                     i += n;
@@ -281,32 +281,6 @@ fn plainRun(bytes: []const u8) usize {
     }
     while (i < bytes.len and bytes[i] != seq.esc and bytes[i] < 0x80) i += 1;
     return i;
-}
-
-/// What the codepoint at the front of `bytes` is, which starts at or past
-/// 0x80.
-const Codepoint = union(enum) {
-    /// Text this many bytes long.
-    text: usize,
-    /// A C1 control, U+0080 to U+009F, this many bytes long.
-    control: usize,
-    /// Not UTF-8 at its first byte.
-    invalid,
-    /// UTF-8 so far, and cut short.
-    partial,
-};
-
-fn codepoint(bytes: []const u8) Codepoint {
-    const n = std.unicode.utf8ByteSequenceLength(bytes[0]) catch return .invalid;
-    if (n == 1) return .{ .text = 1 };
-    if (bytes.len < n) {
-        // Only cut short if what is there is a valid start.
-        for (bytes[1..]) |b| if (b & 0xc0 != 0x80) return .invalid;
-        return .partial;
-    }
-    const cp = utf8.decode(bytes[0..n]) catch return .invalid;
-    if (cp >= 0x80 and cp <= 0x9f) return .{ .control = n };
-    return .{ .text = n };
 }
 
 /// `strip`'s `out` is shorter than the text it was given.

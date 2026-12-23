@@ -50,13 +50,13 @@ const tcap = @import("tcap.zig");
 // Titles and hyperlinks.
 //=========================================================================
 
-/// Refuses C0 controls and DEL in caller text before writing anything.
+/// Refuses C0 and C1 controls and DEL in caller text before writing anything.
 pub const checkText = strings.checkText;
-/// Explicitly strips C0 controls and DEL into caller-owned storage.
+/// Explicitly strips C0 and C1 controls and DEL into caller-owned storage.
 pub const printable = strings.printable;
 /// A string writer failure, including `ControlInText`.
 pub const TextError = strings.TextError;
-/// `checkText` found a C0 control or DEL.
+/// `checkText` found a C0 control, DEL or a C1 control.
 pub const CheckTextError = strings.CheckTextError;
 /// `printable`'s buffer is too short for the text it keeps.
 pub const PrintableError = strings.PrintableError;

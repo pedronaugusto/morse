@@ -2,7 +2,7 @@
 //! (OSC 2), the icon name (OSC 1), the working directory (OSC 7), the
 //! hyperlink (OSC 8) and the size text is drawn at (OSC 66).
 //!
-//! Caller text is refused, never mangled: C0 controls and DEL return
+//! Caller text is refused, never mangled: C0 and C1 controls and DEL return
 //! `error.ControlInText` before anything is written. Ordinary text goes
 //! through byte for byte. `printable` strips controls only when asked.
 
@@ -20,7 +20,7 @@ const Writer = std.Io.Writer;
 /// enough that some terminals accept nothing else there, and every terminal
 /// that takes `ST` also takes `BEL`.
 ///
-/// C0 controls and DEL in `text` return `error.ControlInText` before
+/// C0 and C1 controls and DEL in `text` return `error.ControlInText` before
 /// anything is written. Ordinary text, including UTF-8, is unchanged.
 pub fn title(w: *Writer, text: []const u8) strings.TextError!void {
     try strings.writeChecked(&.{ false, true, false }, w, .{ seq.osc ++ "2;", text, &.{seq.bel} });
@@ -34,7 +34,7 @@ pub fn title(w: *Writer, text: []const u8) strings.TextError!void {
 /// instead, so a program that sets both should set them to the same thing or
 /// set only the title.
 ///
-/// Like `title`, refuses C0 controls and DEL before writing any bytes.
+/// Like `title`, refuses C0 and C1 controls and DEL before writing any bytes.
 pub fn iconName(w: *Writer, text: []const u8) strings.TextError!void {
     try strings.writeChecked(&.{ false, true, false }, w, .{ seq.osc ++ "1;", text, &.{seq.bel} });
 }
@@ -71,7 +71,7 @@ pub fn titlePop(w: *Writer) Writer.Error!void {
 /// open a new tab in a path that only exists at the far end of an ssh
 /// session.
 ///
-/// C0 controls and DEL are refused before writing. The URI must
+/// C0 and C1 controls and DEL are refused before writing. The URI must
 /// be percent-encoded already, and a directory whose name contains a space or
 /// a `%` is exactly the case where an unencoded one goes wrong.
 ///
@@ -87,7 +87,7 @@ pub fn workingDirectory(w: *Writer, uri: []const u8) strings.TextError!void {
 /// `params` is the optional `key=value:key=value` list the OSC 8 spec places
 /// before the URI; `id=<name>` is the one terminals act on, joining runs that
 /// share an id into a single link for hover and click. Pass null for none.
-/// C0 controls and DEL in either field are refused before writing.
+/// C0 and C1 controls and DEL in either field are refused before writing.
 /// Percent-encode the URI as the spec requires; params must use its grammar,
 /// which has no `;`, or `parseHyperlink` reads them back cut at it.
 pub fn hyperlinkStart(w: *Writer, uri: []const u8, params: ?[]const u8) strings.TextError!void {
@@ -128,8 +128,8 @@ fn spellHyperlinkEnd(w: anytype) !void {
 }
 
 /// Writes `text` as a hyperlink to `uri`: `hyperlinkStart`, the text, then
-/// `hyperlinkEnd`. C0 controls and DEL in either field are refused before
-/// writing. Text keeps the attributes set before the call.
+/// `hyperlinkEnd`. C0 and C1 controls and DEL in either field are refused
+/// before writing. Text keeps the attributes set before the call.
 pub fn hyperlink(w: *Writer, text: []const u8, uri: []const u8) strings.TextError!void {
     try strings.writeChecked(&hyperlink_checked, w, hyperlinkParts(text, uri));
 }
@@ -211,8 +211,9 @@ pub const text_size_max: usize = 4096;
 /// correctly.
 ///
 /// `text` goes through byte for byte, like every other string in this file,
-/// with C0 controls and DEL refused before writing. It must be valid UTF-8
-/// no longer than `text_size_max` bytes; those two limits are not checked.
+/// with C0 and C1 controls and DEL refused before writing. It must be valid
+/// UTF-8 no longer than `text_size_max` bytes; those two limits are not
+/// checked.
 ///
 /// Read against the protocol text of 2026-09-18.
 pub fn textSize(w: *Writer, size: TextSize, text: []const u8) strings.TextError!void {
@@ -554,15 +555,16 @@ test "every hyperlink and sized text the writers write reads back as written" {
     var out: Writer.Allocating = .init(std.testing.allocator);
     defer out.deinit();
     for (0..20_000) |_| {
-        // Every byte a writer accepts: no C0 control and no DEL. A params
-        // list holds no `;`, which is what ends it.
+        // Every byte a writer accepts wherever it stands: no C0 control, no
+        // DEL and no C1 control. A params list holds no `;`, which is what
+        // ends it.
         var fields: [3][]const u8 = undefined;
         for (&buffers, &fields, 0..) |*buffer, *field, n| {
             field.* = buffer[0..random.uintLessThan(usize, buffer.len + 1)];
             for (@constCast(field.*)) |*b| {
                 b.* = while (true) {
                     const c = random.intRangeAtMost(u8, 0x20, 0xff);
-                    if (c == 0x7f or (n == 1 and c == ';')) continue;
+                    if ((c >= 0x7f and c <= 0x9f) or (n == 1 and c == ';')) continue;
                     break c;
                 };
             }
@@ -742,8 +744,8 @@ test "workingDirectory accepts an empty URI" {
 test "OSC caller text refuses every control before writing and preserves UTF-8" {
     var out: Writer.Allocating = .init(std.testing.allocator);
     defer out.deinit();
-    for (0..128) |n| {
-        if (n >= 32 and n != 127) continue;
+    for (0..0xa0) |n| {
+        if (n >= 0x20 and n < 0x7f) continue;
         var bad = [_]u8{ 'a', @intCast(n), 'b' };
         try std.testing.expectError(error.ControlInText, title(&out.writer, &bad));
         try std.testing.expectError(error.ControlInText, iconName(&out.writer, &bad));

@@ -4,7 +4,7 @@
 //! not implement one ignores it, and a program cannot tell the difference
 //! between a notification shown and a notification dropped.
 //!
-//! Caller text is refused, never mangled: C0 controls and DEL return
+//! Caller text is refused, never mangled: C0 and C1 controls and DEL return
 //! `error.ControlInText` before anything is written.
 //!
 //! What this file will never hold: a queue, an id, or a way to take a
@@ -19,7 +19,7 @@ const Writer = std.Io.Writer;
 /// Posts a notification with a title and a body:
 /// `OSC 777 ; notify ; title ; body ST`.
 ///
-/// C0 controls and DEL in either field are refused before writing.
+/// C0 and C1 controls and DEL in either field are refused before writing.
 /// Ordinary text is unchanged; neither field should contain the `;` separator.
 pub fn notify(w: *Writer, title: []const u8, body: []const u8) strings.TextError!void {
     try strings.writeChecked(&.{ false, true, false, true, false }, w, .{ seq.osc ++ "777;notify;", title, ";", body, seq.st });
@@ -28,8 +28,8 @@ pub fn notify(w: *Writer, title: []const u8, body: []const u8) strings.TextError
 /// Posts a notification with no title: `OSC 9 ; body ST`.
 ///
 /// The older and simpler of the two forms, and the one some terminals
-/// implement instead of OSC 777. C0 controls and DEL in `body` are refused
-/// before writing; ordinary text is unchanged.
+/// implement instead of OSC 777. C0 and C1 controls and DEL in `body` are
+/// refused before writing; ordinary text is unchanged.
 pub fn notify9(w: *Writer, body: []const u8) strings.TextError!void {
     try strings.writeChecked(&.{ false, true, false }, w, .{ seq.osc ++ "9;", body, seq.st });
 }
@@ -64,8 +64,8 @@ test "notify9 writes OSC 9 with only a body" {
 test "notifications refuse controls in every field before writing and preserve UTF-8" {
     var out: Writer.Allocating = .init(std.testing.allocator);
     defer out.deinit();
-    for (0..128) |n| {
-        if (n >= 32 and n != 127) continue;
+    for (0..0xa0) |n| {
+        if (n >= 0x20 and n < 0x7f) continue;
         const bad = [_]u8{ 'a', @intCast(n), 'b' };
         try std.testing.expectError(error.ControlInText, notify(&out.writer, &bad, "ok"));
         try std.testing.expectError(error.ControlInText, notify(&out.writer, "ok", &bad));

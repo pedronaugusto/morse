@@ -74,7 +74,7 @@ the code that writes it.
 `parseControlString` frame sequences, for a program that reads what was written.
 `strip` and `Stripper` take the sequences and C1 controls out of output on
 the same framers, whole or a read at a time, keeping C0 controls.
-Text-bearing control sequences reject C0 controls and DEL before writing; `printable`
+Text-bearing control sequences reject C0 and C1 controls and DEL before writing; `printable`
 explicitly strips them into a supplied buffer.
 
 `KeyParser` frames legacy and kitty keys, win32 input sequences, paste, focus, resize,
