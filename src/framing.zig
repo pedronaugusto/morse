@@ -169,12 +169,19 @@ pub const ControlString = struct {
 /// of the five introducers, or does not yet hold the byte that ends it --
 /// which includes a final `ESC` whose next byte has not arrived.
 pub fn parseControlString(bytes: []const u8) ?ControlString {
+    return resumeControlString(bytes, 0);
+}
+
+/// `parseControlString` for a caller that asked before, with less of the
+/// same bytes, and got null: the first `seen` of them, which it has read and
+/// which end on no `ESC`, are not read again.
+pub fn resumeControlString(bytes: []const u8, seen: usize) ?ControlString {
     if (bytes.len < 2 or bytes[0] != seq.esc) return null;
     switch (bytes[1]) {
         ']', 'P', 'X', '^', '_' => {},
         else => return null,
     }
-    var i: usize = 2;
+    var i: usize = @max(2, seen);
     while (i < bytes.len) : (i += 1) {
         // How long the terminator is; an abandoned string has none.
         const terminator: usize = switch (bytes[i]) {
@@ -287,6 +294,18 @@ test "CAN and SUB abandon a control string in front of themselves" {
             try testing.expectEqual(@as(usize, 5), cut.len.raw());
             try testing.expectEqualStrings("0;x", cut.body);
         }
+    }
+}
+
+test "a control string framed from where the last read ended is the one framed whole" {
+    for ([_][]const u8{ "\x1b]0;tit\x1b\\after", "\x1b_G;AA\x07", "\x1bPq\x1b[A", "\x1b]x\x18y" }) |bytes| {
+        const whole = parseControlString(bytes).?;
+        var held: usize = 0;
+        while (parseControlString(bytes[0..held]) == null) : (held += 1) {
+            const seen = held -| 1;
+            try testing.expectEqualDeep(whole, resumeControlString(bytes, seen).?);
+        }
+        try testing.expect(held > 2);
     }
 }
 

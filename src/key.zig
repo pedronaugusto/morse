@@ -296,6 +296,12 @@ pub const KeyParser = struct {
     /// Private: the last decode needs more bytes, rather than another decode
     /// of the same prefix.
     waiting: bool = false,
+    /// Private: how many of the unread bytes the last decode has read
+    /// without reaching the end of the sequence they begin, less the last of
+    /// them, which may be an `ESC` the next byte decides. The next decode
+    /// goes on from there, so a long sequence that arrives a few bytes at a
+    /// time is read once.
+    seen: usize = 0,
 
     /// A parser over `buffer`, which must be at least `min_buffer` bytes.
     pub fn init(buffer: []u8) KeyParser {
@@ -307,6 +313,7 @@ pub const KeyParser = struct {
         aegis.assert.invariant(p.buffer.len >= min_buffer, "p.buffer.len >= min_buffer");
         aegis.assert.invariant(p.start <= p.end, "p.start <= p.end");
         aegis.assert.invariant(p.end <= p.buffer.len, "p.end <= p.buffer.len");
+        aegis.assert.invariant(p.seen <= p.end - p.start, "p.seen <= p.end - p.start");
     }
 
     /// Hands `bytes` to the parser and returns the events they complete.
@@ -365,6 +372,7 @@ pub const KeyParser = struct {
             p.start = 0;
             p.end = 0;
             p.waiting = false;
+            p.seen = 0;
         }
         // A sequence too long for the buffer whose end never arrived. The
         // bytes are already gone; what is owed is the count.
@@ -433,6 +441,7 @@ pub const KeyParser = struct {
         p.skipping = null;
         p.dropped = 0;
         p.waiting = false;
+        p.seen = 0;
     }
 
     /// Moves the unread bytes to the front, making room at the end.
@@ -491,6 +500,7 @@ pub const Events = struct {
                 p.start = 0;
                 p.end = 0;
                 p.waiting = false;
+                p.seen = 0;
                 it.fresh = it.fresh[1..];
                 return event;
             }
@@ -531,9 +541,10 @@ pub const Events = struct {
 
             if (p.start == p.end) return null;
 
-            switch (decode(p.buffer[p.start..p.end], p.report_key_up, &p.console)) {
+            switch (decode(p.buffer[p.start..p.end], p.seen, p.report_key_up, &p.console)) {
                 .ready => |done| {
                     p.start += done.len;
+                    p.seen = 0;
                     if (done.repeat > 1) switch (done.event) {
                         .key => |ev| {
                             p.repeating = ev;
@@ -545,9 +556,11 @@ pub const Events = struct {
                 },
                 .skip => |n| {
                     p.start += n;
+                    p.seen = 0;
                     continue;
                 },
                 .incomplete => {
+                    p.seen = p.end - p.start - 1;
                     // The start of a sequence and not the whole of it. More
                     // of this feed may finish it; nothing else can.
                     if (it.fresh.len != 0 and it.fill() != 0) continue;
@@ -570,6 +583,7 @@ pub const Events = struct {
                         if (kept != 0) p.buffer[0] = seq.esc;
                         p.start = 0;
                         p.end = kept;
+                        p.seen = 0;
                         continue;
                     }
                     p.waiting = true;
@@ -689,10 +703,28 @@ fn ready(event: Event, len: usize) Decoded {
 }
 
 /// Reads one event off the front of `bytes`, which is never empty.
-fn decode(bytes: []const u8, report_key_up: bool, console: *win32.State) Decoded {
+///
+/// `seen` is zero, or how many of `bytes` an earlier call that returned
+/// `.incomplete` had, less one at least: those are not searched again for
+/// the end of the sequence.
+fn decode(bytes: []const u8, seen: usize, report_key_up: bool, console: *win32.State) Decoded {
     aegis.assert.invariant(bytes.len != 0, "bytes.len != 0");
-    if (bytes[0] == seq.esc) return decodeEscape(bytes, report_key_up, console);
+    aegis.assert.invariant(seen <= bytes.len, "seen <= bytes.len");
+    if (bytes[0] == seq.esc) return decodeEscape(bytes, seen, report_key_up, console);
     return decodeRun(bytes);
+}
+
+/// Where the run of bytes in `first` to `last` that starts at `start` ends.
+///
+/// A sequence holds each of its runs once, so when the byte at `start` and
+/// the last of the `seen` bytes both belong to this one, so does everything
+/// between them, and none of it is read again.
+fn runEnd(bytes: []const u8, start: usize, seen: usize, first: u8, last: u8) usize {
+    var i = start;
+    if (start < seen and bytes[start] >= first and bytes[start] <= last and
+        bytes[seen - 1] >= first and bytes[seen - 1] <= last) i = seen;
+    while (i < bytes.len and bytes[i] >= first and bytes[i] <= last) : (i += 1) {}
+    return i;
 }
 
 /// Reads a run of printable text off the front of `bytes`, or one key when
@@ -783,23 +815,23 @@ pub const setText = @import("key/event.zig").setText;
 /// Reads a sequence introduced by `ESC`, which is every sequence there is —
 /// and also alt, which terminals spell by putting an `ESC` in front of the
 /// key's own bytes.
-fn decodeEscape(bytes: []const u8, report_key_up: bool, console: *win32.State) Decoded {
+fn decodeEscape(bytes: []const u8, seen: usize, report_key_up: bool, console: *win32.State) Decoded {
     // A lone ESC is both the Escape key and the start of everything else.
     // Nothing in the stream resolves that, so it waits; see KeyParser.flush.
     if (bytes.len == 1) return .incomplete;
 
     return switch (bytes[1]) {
-        '[' => decodeCsi(bytes, report_key_up, console),
-        'O' => decodeSs3(bytes),
+        '[' => decodeCsi(bytes, seen, report_key_up, console),
+        'O' => decodeSs3(bytes, seen),
         // OSC, DCS, SOS, PM and APC: a string with a terminator, framed here
         // and read by KeyParser.read before the caller receives it.
-        ']', 'P', 'X', '^', '_' => decodeString(bytes),
+        ']', 'P', 'X', '^', '_' => decodeString(bytes, seen),
         // Two escapes running. The first is a key, because reading it as alt
         // would swallow the second one's sequence.
         seq.esc => ready(.{ .key = .{ .key = .escape } }, 1),
         // ESC, an intermediate, a final: a character set designation and its
         // kin. Framed, not read.
-        0x20...0x2f => decodeShortEscape(bytes),
+        0x20...0x2f => decodeShortEscape(bytes, seen),
         else => decodePlain(bytes[1..], .{ .alt = true }, 1),
     };
 }
@@ -814,23 +846,22 @@ fn introduces(b: u8) bool {
 }
 
 /// Frames `ESC`, one or more intermediates, and a final byte.
-fn decodeShortEscape(bytes: []const u8) Decoded {
-    var i: usize = 1;
-    while (i < bytes.len and bytes[i] >= 0x20 and bytes[i] <= 0x2f) : (i += 1) {}
+fn decodeShortEscape(bytes: []const u8, seen: usize) Decoded {
+    const i = runEnd(bytes, 1, seen, 0x20, 0x2f);
     if (i >= bytes.len) return .incomplete;
     if (bytes[i] < 0x30 or bytes[i] > 0x7e) return abandoned(bytes, i);
     return ready(.{ .unhandled = bytes[0 .. i + 1] }, i + 1);
 }
 
 /// Frames a control string: `OSC`, `DCS`, `SOS`, `PM` or `APC` up to its
-/// terminator, `ST` or `BEL`, with `framing.parseControlString`.
+/// terminator, `ST` or `BEL`, as `framing.parseControlString` does.
 ///
 /// An `ESC` that is not the start of an `ST` abandons the string, and so do
 /// `CAN` and `SUB`, which is how a terminal that was interrupted mid-reply
 /// does not eat what follows: what there is goes back, and reading starts
 /// again at that byte.
-fn decodeString(bytes: []const u8) Decoded {
-    const string = framing.parseControlString(bytes) orelse return .incomplete;
+fn decodeString(bytes: []const u8, seen: usize) Decoded {
+    const string = framing.resumeControlString(bytes, seen) orelse return .incomplete;
     const len = string.len.raw();
     if (!string.terminated) return abandoned(bytes, len);
     return ready(.{ .unhandled = bytes[0..len] }, len);
@@ -850,9 +881,8 @@ fn abandoned(bytes: []const u8, len: usize) Decoded {
 
 /// Reads `SS3`: `ESC O` and one final byte, with the modifier parameter some
 /// terminals put between them.
-fn decodeSs3(bytes: []const u8) Decoded {
-    var i: usize = 2;
-    while (i < bytes.len and bytes[i] >= 0x30 and bytes[i] <= 0x3f) : (i += 1) {}
+fn decodeSs3(bytes: []const u8, seen: usize) Decoded {
+    const i = runEnd(bytes, 2, seen, 0x30, 0x3f);
     if (i >= bytes.len) return .incomplete;
     const final = bytes[i];
     if (final < 0x40 or final > 0x7e) return abandoned(bytes, i);
@@ -928,7 +958,7 @@ fn rxvtCursorKey(final: u8) ?Key {
 /// marker, an intermediate byte, or more parameters than this parser holds is
 /// still a sequence whose length is known, so it comes back whole as
 /// `Event.unhandled` rather than being resynchronised byte by byte.
-fn decodeCsi(bytes: []const u8, report_key_up: bool, console: *win32.State) Decoded {
+fn decodeCsi(bytes: []const u8, seen: usize, report_key_up: bool, console: *win32.State) Decoded {
     // A final immediately after CSI has no parameters to scan or copy.
     // M is deliberately absent: its three X10 fields still need framing.
     if (bytes.len > 2 and bytes[2] >= 0x40 and bytes[2] <= 0x7e) {
@@ -963,7 +993,7 @@ fn decodeCsi(bytes: []const u8, report_key_up: bool, console: *win32.State) Deco
     const private = marker != 0;
 
     const param_start = i;
-    while (i < bytes.len and bytes[i] >= 0x30 and bytes[i] <= 0x3f) : (i += 1) {}
+    i = runEnd(bytes, param_start, seen, 0x30, 0x3f);
     const param_end = i;
 
     // rxvt uses `$` as a final byte after a numbered key, although `$` is an
@@ -977,7 +1007,7 @@ fn decodeCsi(bytes: []const u8, report_key_up: bool, console: *win32.State) Deco
         }
     }
 
-    while (i < bytes.len and bytes[i] >= 0x20 and bytes[i] <= 0x2f) : (i += 1) {}
+    i = runEnd(bytes, param_end, seen, 0x20, 0x2f);
     const intermediate_end = i;
 
     if (i >= bytes.len) return .incomplete;
@@ -2004,6 +2034,32 @@ test "an XTGETTCAP reply is framed whole, and the key behind it survives" {
     try std.testing.expectEqual(@as(?Event, null), events.next());
 }
 
+test "the bytes of a sequence already searched for its end are not searched again" {
+    // A byte that would end each sequence, or its run, planted behind where
+    // the parser has got to: it is seen only by one that starts over.
+    const cases = [_]struct { head: []const u8, fill: u8, end: u8, tail: []const u8 }{
+        .{ .head = "\x1b]", .fill = 'x', .end = seq.bel, .tail = "\x07" },
+        .{ .head = "\x1b[?", .fill = '1', .end = 'h', .tail = "u" },
+        .{ .head = "\x1bO", .fill = '1', .end = 'P', .tail = "A" },
+        .{ .head = "\x1b(", .fill = '(', .end = 'B', .tail = "B" },
+        .{ .head = "\x1b[ ", .fill = ' ', .end = 'q', .tail = "q" },
+    };
+    for (cases) |case| {
+        var storage: [KeyParser.min_buffer]u8 = undefined;
+        var parser: KeyParser = .init(&storage);
+        var first = parser.feed(case.head);
+        try std.testing.expectEqual(@as(?Event, null), first.next());
+        for (0..32) |_| {
+            var events = parser.feed(&.{case.fill});
+            try std.testing.expectEqual(@as(?Event, null), events.next());
+        }
+        storage[8] = case.end;
+        var last = parser.feed(case.tail);
+        try std.testing.expectEqual(case.head.len + 32 + case.tail.len, last.next().?.unhandled.len);
+        try std.testing.expectEqual(@as(?Event, null), last.next());
+    }
+}
+
 test "an XTGETTCAP reply cut in half is held until the rest of it arrives" {
     var storage: [KeyParser.min_buffer]u8 = undefined;
     var parser: KeyParser = .init(&storage);
@@ -2811,7 +2867,7 @@ fn frameWithParser(bytes: []const u8, out: []Frame) []Frame {
     var i: usize = 0;
     while (i < bytes.len and frames < out.len) {
         const introduced = bytes[i] == seq.esc;
-        const used = switch (decode(bytes[i..], false, &console)) {
+        const used = switch (decode(bytes[i..], 0, false, &console)) {
             .ready => |done| done.len,
             .skip => |n| n,
             .incomplete => break,
