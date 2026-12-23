@@ -9,7 +9,10 @@
 //! Each shape of answer is told from the others by its introducer, its
 //! private marker, its intermediate and its final byte, so a sequence reads
 //! as at most one of them and the order the parsers are tried in decides
-//! nothing.
+//! nothing. The one exception is `CSI > 100 SP q`, which says that no extra
+//! cursors are set and is spelled like a list of supported operations
+//! holding 100 alone. It is read as the first: a terminal that can list its
+//! cursors has a cursor to draw, and says so in the same list.
 //!
 //! What a reply carries borrows from the bytes it was read from, where it
 //! carries bytes at all: the terminal's name, a capability's value, a
@@ -132,8 +135,9 @@ pub const Reply = union(enum) {
         if (query.parseExtendedCursorPosition(bytes)) |r| return .{ .extended_cursor_position = r };
         if (tcap.parseCapabilityReply(bytes)) |r| return .{ .capability = r };
         if (clipboard.parseClipboardReply(bytes)) |r| return .{ .clipboard = r };
-        if (multicursor.parseExtraCursorSupport(bytes)) |r| return .{ .extra_cursor_support = r };
+        // Before the support reply, which `CSI > 100 SP q` is spelled like.
         if (multicursor.parseExtraCursors(bytes)) |r| return .{ .extra_cursors = r };
+        if (multicursor.parseExtraCursorSupport(bytes)) |r| return .{ .extra_cursor_support = r };
         if (multicursor.parseExtraCursorColors(bytes)) |r| return .{ .extra_cursor_colors = r };
         return null;
     }
@@ -158,6 +162,12 @@ test "every answer this package asks for reads as the one reply it is" {
         .{ .bytes = "\x1b[?12;40;1R", .tag = .extended_cursor_position },
         .{ .bytes = "\x1bP1+r5463\x1b\\", .tag = .capability },
         .{ .bytes = "\x1b]52;c;aGk=\x07", .tag = .clipboard },
+        .{ .bytes = "\x1b[>1;2;3;29;30;40;100;101 q", .tag = .extra_cursor_support },
+        .{ .bytes = "\x1b[>1;100 q", .tag = .extra_cursor_support },
+        .{ .bytes = "\x1b[> q", .tag = .extra_cursor_support },
+        .{ .bytes = "\x1b[>100;29:2:3:4 q", .tag = .extra_cursors },
+        .{ .bytes = "\x1b[>100 q", .tag = .extra_cursors },
+        .{ .bytes = "\x1b[>101;30:0;40:1 q", .tag = .extra_cursor_colors },
     };
     for (cases) |case| {
         const got = Reply.parse(case.bytes) orelse {
@@ -168,6 +178,8 @@ test "every answer this package asks for reads as the one reply it is" {
     }
     try testing.expectEqual(@as(u16, 2026), Reply.parse("\x1b[?2026;2$y").?.mode.mode);
     try testing.expect(Reply.parse("\x1b_Gi=7;OK\x1b\\").?.graphics.ok());
+    var none = Reply.parse("\x1b[>100 q").?.extra_cursors.iterator();
+    try testing.expect(none.next() == null);
 }
 
 test "a sequence that answers nothing asked is not a reply" {

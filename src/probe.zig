@@ -274,7 +274,9 @@ pub fn matches(reply: []const u8, question: Probe.Question) bool {
         .graphics => graphics.parse(reply) != null,
         .sixel_registers => sixelGraphicsFor(reply, .color_registers),
         .sixel_geometry => sixelGraphicsFor(reply, .geometry),
-        .extra_cursors => multicursor.parseExtraCursorSupport(reply) != null,
+        // `CSI > 100 SP q` is both; `KeyParser` reads it as the list of
+        // cursors, which the probe does not ask for.
+        .extra_cursors => multicursor.parseExtraCursors(reply) == null and multicursor.parseExtraCursorSupport(reply) != null,
         .truecolor, .color_count => if (tcap.parseCapabilityReply(reply)) |c| capabilityQuestion(c) == question else false,
         .version => device.parseVersion(reply) != null,
         .text_area_cells => windowSizeFor(reply, .text_area_cells),
@@ -582,6 +584,7 @@ test "a reply to nothing the probe asked matches no question at all" {
         "\x1b[?2004;1$y", // a mode this probe does not ask about
         "\x1b]4;9;rgb:ffff/0000/0000\x1b\\", // a palette entry
         "\x1b[?12;40;1R", // the extended cursor report, which it does not ask for
+        "\x1b[>100 q", // the extra cursors set, none of them
         "", // nothing at all
         "\x1b", // half of nothing
     };
@@ -650,7 +653,7 @@ test "the question an event answers is the question its bytes match" {
         "\x1b[>1;4000;48c",         "\x1b[?62;52;c",                  "\x1b[<0;4;5M",
         "\x1b[?1049;1$y",           "\x1b[4;480;720t",                "\x1b[?8452;1$y",
         "\x1b[?1;0;16S",            "\x1b[?2;3;0S",                   "\x1bP1+r436f=323536\x1b\\",
-        "\x1bP0+r436f\x1b\\",       "\x1bP1+r436f=323536;5463\x1b\\",
+        "\x1bP0+r436f\x1b\\",       "\x1bP1+r436f=323536;5463\x1b\\", "\x1b[>100 q",
     };
     for (samples) |bytes| {
         var storage: [128]u8 = undefined;

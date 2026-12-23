@@ -313,7 +313,8 @@ pub const ExtraCursorSupport = struct {
 ///
 /// Note that `CSI > 100 SP q` is both a support reply listing only operation
 /// 100 and an empty answer to `queryExtraCursors`; nothing in the bytes tells
-/// them apart, and a program knows which question it asked.
+/// them apart, and a program knows which question it asked. `Reply.parse`,
+/// which does not, reads the empty answer.
 ///
 /// Returns null for anything else. `bytes` must be exactly the sequence.
 pub fn parseExtraCursorSupport(bytes: []const u8) ?ExtraCursorSupport {
