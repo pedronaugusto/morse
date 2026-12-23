@@ -1039,7 +1039,8 @@ pub const Response = struct {
 /// or after it.
 pub inline fn parse(bytes: []const u8) ?Response {
     if (!std.mem.startsWith(u8, bytes, seq.apc)) return null;
-    var rest: []const u8 = bytes[seq.apc.len..];
+    // The whole string, so that no value holds the byte that ended it.
+    var rest = seq.stripStringTerminator(bytes[seq.apc.len..]) orelse return null;
     if (rest.len == 0 or rest[0] != 'G') return null;
     rest = rest[1..];
 
@@ -1075,7 +1076,7 @@ pub inline fn parse(bytes: []const u8) ?Response {
     }
 
     if (rest.len == 0 or rest[0] != ';') return null;
-    response.message = seq.stripStringTerminator(rest[1..]) orelse return null;
+    response.message = rest[1..];
     return response;
 }
 
@@ -2481,6 +2482,9 @@ test "parse returns null on anything it does not recognise" {
         "\x1b_Gq=1,q=2;OK\x1b\\", // a duplicated key this package does not name
         "\x1b_Gq=;OK\x1b\\", // no value for a key this package does not name
         "\x1b_Gi=4294967296;OK\x1b\\", // an id too large for its field
+        "\x1b_Gq=1\x1b\\\x1b_Gi=31;OK\x1b\\", // two sequences, the first with no message
+        "\x1b_Gi=31,z=1\x07;OK\x1b\\", // one that ended inside a value
+        "\x1b_Gi=31,z=1\x18;OK\x1b\\", // one cancelled inside a value
     };
     for (rejected) |bytes| {
         try std.testing.expect(parse(bytes) == null);
@@ -2507,6 +2511,7 @@ test "fuzz parse" {
         "\x1b_G;OK\x1b\\",
         "\x1b_Gi=31;\x1b\\",
         "\x1b_Gi=31,q=2,z=0,p=7;OK\x1b\\",
+        "\x1b_Gi=31,z=-1,t=d;OK\x1b\\",
         "\x1b_Gi=1,i=2;OK\x1b\\",
         "\x1b_Gi=4294967296;OK\x1b\\",
         "\x1b_Gii=31;OK\x1b\\",
