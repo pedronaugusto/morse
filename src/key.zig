@@ -138,7 +138,9 @@ pub const Event = union(enum) {
     /// buffer, on the same terms as `unhandled`; the rest is a value.
     reply: replies.Reply,
     /// A complete sequence the parser framed and cannot read: nothing this
-    /// package asks for is answered this way, and neither is any key.
+    /// package asks for is answered this way, and neither is any key. Or the
+    /// part of a sequence that arrived before a byte that cannot stand in
+    /// it, which abandons it: that byte is read next, as what it begins.
     ///
     /// Borrowed from the parser's buffer, and valid only until the next call
     /// to `Events.next`, `KeyParser.feed` or `KeyParser.flush`. Copy it if it
@@ -246,7 +248,8 @@ pub const KeyParser = struct {
         /// `BEL`, at the `ESC` that either opens its `ST` or begins the next
         /// sequence, or in front of the `CAN` or `SUB` that cancels it.
         string,
-        /// Anything else, which ends at its final byte.
+        /// Anything else, which ends at its final byte, or in front of the
+        /// control or the byte past ASCII that abandons it.
         sequence,
     };
 
@@ -608,10 +611,14 @@ pub const Events = struct {
                             break :outer;
                         }
                     },
-                    .sequence => if (b >= 0x40 and b <= 0x7e) {
-                        p.start += 1;
-                        p.dropped += 1;
-                        break :outer;
+                    .sequence => {
+                        // Left where it is, as what it begins.
+                        if (b < 0x20 or b > 0x7e) break :outer;
+                        if (b >= 0x40) {
+                            p.start += 1;
+                            p.dropped += 1;
+                            break :outer;
+                        }
                     },
                 }
                 p.start += 1;
@@ -807,7 +814,7 @@ fn decodeShortEscape(bytes: []const u8) Decoded {
     var i: usize = 1;
     while (i < bytes.len and bytes[i] >= 0x20 and bytes[i] <= 0x2f) : (i += 1) {}
     if (i >= bytes.len) return .incomplete;
-    if (bytes[i] < 0x30 or bytes[i] > 0x7e) return if (i == 2) abandonedIntroducer(bytes) else .{ .skip = 1 };
+    if (bytes[i] < 0x30 or bytes[i] > 0x7e) return abandoned(bytes, i);
     return ready(.{ .unhandled = bytes[0 .. i + 1] }, i + 1);
 }
 
@@ -821,15 +828,18 @@ fn decodeShortEscape(bytes: []const u8) Decoded {
 fn decodeString(bytes: []const u8) Decoded {
     const string = framing.parseControlString(bytes) orelse return .incomplete;
     const len = string.len.raw();
-    if (len == 2) return abandonedIntroducer(bytes);
+    if (!string.terminated) return abandoned(bytes, len);
     return ready(.{ .unhandled = bytes[0..len] }, len);
 }
 
-/// A two-byte introducer followed straight away by a byte no sequence goes
-/// on with: alt and the introducer, as `KeyParser.flush` reads the same two
-/// bytes, and the byte after it is read as itself.
-fn abandonedIntroducer(bytes: []const u8) Decoded {
-    aegis.assert.invariant(bytes.len > 2, "bytes.len > 2");
+/// The first `len` bytes of a sequence the byte after them abandoned, which
+/// is read next as itself. What there is goes back framed, so none of it is
+/// read as keys. A two-byte introducer alone is alt and the introducer, as
+/// `KeyParser.flush` reads the same two bytes.
+fn abandoned(bytes: []const u8, len: usize) Decoded {
+    aegis.assert.invariant(len >= 2, "len >= 2");
+    aegis.assert.invariant(len < bytes.len, "len < bytes.len");
+    if (len > 2) return ready(.{ .unhandled = bytes[0..len] }, len);
     aegis.assert.invariant(introduces(bytes[1]), "introduces(bytes[1])");
     return ready(.{ .key = .{ .key = .{ .char = bytes[1] }, .mods = .{ .alt = true } } }, 2);
 }
@@ -841,7 +851,7 @@ fn decodeSs3(bytes: []const u8) Decoded {
     while (i < bytes.len and bytes[i] >= 0x30 and bytes[i] <= 0x3f) : (i += 1) {}
     if (i >= bytes.len) return .incomplete;
     const final = bytes[i];
-    if (final < 0x40 or final > 0x7e) return if (i == 2) abandonedIntroducer(bytes) else .{ .skip = 1 };
+    if (final < 0x40 or final > 0x7e) return abandoned(bytes, i);
     const len = i + 1;
     const whole = bytes[0..len];
 
@@ -927,7 +937,7 @@ fn decodeCsi(bytes: []const u8, report_key_up: bool, console: *win32.State) Deco
     if (bytes.len > 2 and bytes[2] == '[') {
         if (bytes.len == 3) return .incomplete;
         const final = bytes[3];
-        if (final < 0x40 or final > 0x7e) return .{ .skip = 1 };
+        if (final < 0x40 or final > 0x7e) return abandoned(bytes, 3);
         const whole = bytes[0..4];
         const number = switch (final) {
             'A'...'E' => final - 'A' + 1,
@@ -968,7 +978,7 @@ fn decodeCsi(bytes: []const u8, report_key_up: bool, console: *win32.State) Deco
 
     if (i >= bytes.len) return .incomplete;
     const final = bytes[i];
-    if (final < 0x40 or final > 0x7e) return if (i == 2) abandonedIntroducer(bytes) else .{ .skip = 1 };
+    if (final < 0x40 or final > 0x7e) return abandoned(bytes, i);
 
     // `CSI M` with no parameters is an X10 mouse report, whose three
     // coordinate bytes are arbitrary and are part of the sequence. Framing
@@ -2032,6 +2042,47 @@ test "a control string a terminal abandoned does not eat what follows" {
     try std.testing.expectEqual(@as(?Event, null), events.next());
 }
 
+test "a sequence a control or the next one abandons comes back framed, not as text" {
+    const cases = [_]struct { cut: []const u8, next: []const u8, key: Key }{
+        .{ .cut = "\x1b[<0;40;1", .next = "\x1b[A", .key = .up },
+        .{ .cut = "\x1b[1;5", .next = "\r", .key = .enter },
+        .{ .cut = "\x1b[4 ", .next = "7", .key = .{ .char = '7' } },
+        .{ .cut = "\x1b[?25", .next = "\u{e9}", .key = .{ .char = 0xe9 } },
+        .{ .cut = "\x1b[[", .next = "\x1b[A", .key = .up },
+        .{ .cut = "\x1bO5", .next = "\x1b[A", .key = .up },
+        .{ .cut = "\x1b((", .next = "\r", .key = .enter },
+    };
+    for (cases) |case| {
+        var storage: [KeyParser.min_buffer]u8 = undefined;
+        var parser: KeyParser = .init(&storage);
+        var input: [16]u8 = undefined;
+        @memcpy(input[0..case.cut.len], case.cut);
+        @memcpy(input[case.cut.len..][0..case.next.len], case.next);
+        var events = parser.feed(input[0 .. case.cut.len + case.next.len]);
+        try std.testing.expectEqualStrings(case.cut, events.next().?.unhandled);
+        try std.testing.expectEqual(case.key, events.next().?.key.key);
+        try std.testing.expectEqual(@as(?Event, null), events.next());
+    }
+}
+
+test "an over-long sequence ends in front of the byte that abandons it" {
+    for ([_][]const u8{ "\x1b[A", "\r", "\u{e9}" }, [_]Key{ .up, .enter, .{ .char = 0xe9 } }) |tail, key| {
+        for ([_]usize{ KeyParser.min_buffer, KeyParser.min_buffer * 2 - 1 }) |len| {
+            var input: [KeyParser.min_buffer * 2 + 3]u8 = @splat('1');
+            input[0] = seq.esc;
+            input[1] = '[';
+            @memcpy(input[len..][0..tail.len], tail);
+
+            var storage: [KeyParser.min_buffer]u8 = undefined;
+            var parser: KeyParser = .init(&storage);
+            var events = parser.feed(input[0 .. len + tail.len]);
+            try std.testing.expectEqual(len, events.next().?.overflow);
+            try std.testing.expectEqual(key, events.next().?.key.key);
+            try std.testing.expectEqual(@as(?Event, null), events.next());
+        }
+    }
+}
+
 test "a control string cancelled by CAN or SUB does not eat what follows" {
     for ([_]struct { byte: u8, key: u21 }{ .{ .byte = 0x18, .key = 'x' }, .{ .byte = 0x1a, .key = 'z' } }) |cancel| {
         // One that fits the buffer, and one too long for it.
@@ -2778,11 +2829,9 @@ fn frameWithGrammar(bytes: []const u8, out: []Frame) []Frame {
 /// Where the sequence beginning at `bytes[0]`, which is an `ESC`, ends, or
 /// null when the bytes do not hold the whole of it.
 ///
-/// A length of one is a byte that introduces nothing: an `ESC` before a
-/// second `ESC`, or one whose sequence has a byte in it the grammar does not
-/// allow there. Either way one byte goes and the machine starts again. The
-/// exception is a two-byte introducer with such a byte straight after it:
-/// those two bytes are alt and a key, a frame of two.
+/// A length of one is an `ESC` before a second `ESC`, which introduces
+/// nothing. A sequence with a byte in it the grammar does not allow there
+/// ends in front of that byte, and the machine starts again at it.
 fn frameEscape(bytes: []const u8) ?usize {
     aegis.assert.invariant(bytes.len != 0, "bytes.len != 0");
     aegis.assert.invariant(bytes[0] == seq.esc, "bytes[0] == seq.esc");
@@ -2815,7 +2864,7 @@ fn frameCsi(bytes: []const u8) ?usize {
     if (bytes[i] == '[') {
         i += 1;
         if (i == bytes.len) return null;
-        return if (bytes[i] >= 0x40 and bytes[i] <= 0x7e) i + 1 else 1;
+        return if (bytes[i] >= 0x40 and bytes[i] <= 0x7e) i + 1 else i;
     }
     const marked = bytes[i] >= '<' and bytes[i] <= '?';
     if (marked) i += 1;
@@ -2827,7 +2876,7 @@ fn frameCsi(bytes: []const u8) ?usize {
     while (i < bytes.len and bytes[i] >= 0x20 and bytes[i] <= 0x2f) : (i += 1) {}
     if (i == bytes.len) return null;
     const b = bytes[i];
-    if (b < 0x40 or b > 0x7e) return if (i == 2) 2 else 1;
+    if (b < 0x40 or b > 0x7e) return i;
     // Bare CSI M has three arbitrary legacy mouse fields after its final.
     if (b == 'M' and !marked and !parameterised and i == intermediate_start) {
         if (i + 1 + x10_mouse_fields > bytes.len) return null;
@@ -2853,8 +2902,7 @@ fn frameSs3(bytes: []const u8) ?usize {
     var i: usize = 2;
     while (i < bytes.len and bytes[i] >= 0x30 and bytes[i] <= 0x3f) : (i += 1) {}
     if (i == bytes.len) return null;
-    if (bytes[i] >= 0x40 and bytes[i] <= 0x7e) return i + 1;
-    return if (i == 2) 2 else 1;
+    return if (bytes[i] >= 0x40 and bytes[i] <= 0x7e) i + 1 else i;
 }
 
 /// BEL and ST terminate strings; a bare ESC starts the next sequence, and
@@ -2876,8 +2924,7 @@ fn frameShortEscape(bytes: []const u8) ?usize {
     var i: usize = 2;
     while (i < bytes.len and bytes[i] >= 0x20 and bytes[i] <= 0x2f) : (i += 1) {}
     if (i == bytes.len) return null;
-    if (bytes[i] >= 0x30 and bytes[i] <= 0x7e) return i + 1;
-    return if (i == 2) 2 else 1;
+    return if (bytes[i] >= 0x30 and bytes[i] <= 0x7e) i + 1 else i;
 }
 
 /// The pieces the differential generator builds a stream out of: complete
@@ -2915,6 +2962,11 @@ const framing_pieces = [_][]const u8{
     "\x1bOP",
     "\x1bO",
     "\x1bO\x01",
+    "\x1b[<0;40;1",
+    "\x1b[1;5\r",
+    "\x1b[[\r",
+    "\x1bO5\r",
+    "\x1b((\r",
     "\x1b]52;c;aGk=\x1b\\",
     "\x1b]11;rgb:1c1c/1c1c/1c1c\x07",
     "\x1b]x",
