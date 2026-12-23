@@ -75,8 +75,10 @@ pub fn itermImage(w: *Writer, file: ItermFile, data: []const u8) Writer.Error!vo
 /// `part_bytes` is rounded down to a multiple of three, and up to three if
 /// it is less, so every piece but the last is whole base64 and the pieces
 /// join into the encoding of the file; `iterm_part_bytes` is a size that
-/// passes everything current, and 150 keeps each sequence under the 256
-/// bytes an older tmux allows. Nothing else may be written in between.
+/// passes everything current, and 150 keeps each `FilePart` under the 256
+/// bytes an older tmux allows. The sequence with the keys is as long as
+/// `file.name` makes it, whatever `part_bytes` is: there, leave the name out
+/// or keep it short. Nothing else may be written in between.
 pub fn itermImageMultipart(w: *Writer, file: ItermFile, data: []const u8, part_bytes: usize) Writer.Error!void {
     return spellMultipart(w, file, data, part_bytes);
 }

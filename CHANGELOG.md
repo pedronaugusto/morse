@@ -44,6 +44,9 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 ### Fixed
 
 - The documentation comments of `ByteCount` and `Csi` sit on the names they describe.
+- The documentation of `cursorSave`, `scrollRegion` and `itermImageMultipart` says what a terminal does: mode 1049
+  saves the cursor over the one `cursorSave` saved, setting a region moves the cursor to the top-left of the screen, and
+  the sequence that names the file is as long as its name.
 - `KeyParser.flush` and `undecided` read a held `ESC` and any byte that introduces a sequence as alt and that key, as
   they read `ESC [` and `ESC O`, so Alt+], Alt+Shift+P, Alt+Space and Alt with `!` to `/` arrive. The same two bytes
   followed by one that abandons the sequence are that key too.

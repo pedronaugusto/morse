@@ -76,7 +76,8 @@ fn PrivateMode(comptime mode_number: u16) type {
 
 /// The alternate screen buffer, with cursor save and scrollback preserved
 /// (mode 1049). On is the full-screen buffer; off restores what the shell
-/// had on screen. A program that turns this on must turn it off on every
+/// had on screen. The cursor is saved where `cursorSave` saves it, over
+/// anything saved there. A program that turns this on must turn it off on every
 /// exit path, signals included, or it leaves the user's terminal blank.
 pub const altScreen = PrivateMode(1049);
 

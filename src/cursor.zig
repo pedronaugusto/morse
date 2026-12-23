@@ -172,8 +172,9 @@ pub fn cursorRow(w: *Writer, row: u32) Writer.Error!void {
 ///
 /// The terminal keeps exactly one saved cursor, so these do not nest: a second
 /// save overwrites the first and the outer restore comes back to the inner
-/// position. `altScreen` (mode 1049) saves and restores a cursor of its own,
-/// which is a different one and does not interact with this.
+/// position. Turning on `altScreen` (mode 1049) saves the cursor the same way
+/// and into the same place, so what was saved before it is gone when it is
+/// turned off again.
 pub fn cursorSave(w: *Writer) Writer.Error!void {
     try escape(w, '7');
 }
@@ -234,8 +235,9 @@ pub fn clearScreen(w: *Writer, what: ClearScreen) Writer.Error!void {
 ///
 /// Rows count from 1 and both ends are inside the region. `bottom` must be
 /// greater than `top`, or the terminal ignores the sequence and the region
-/// stays whatever it was. Setting the region also moves the cursor to the
-/// top-left of it, so a program that cares where the cursor is puts it there
+/// stays whatever it was. Setting the region also moves the cursor: to the
+/// top-left of the screen, whatever `top` is, or of the region when origin
+/// mode (DECOM) is on. A program that cares where the cursor is puts it there
 /// afterwards rather than before.
 ///
 /// Everything that scrolls — writing past the last row, `scrollUp`,
@@ -247,7 +249,7 @@ pub fn scrollRegion(w: *Writer, top: u32, bottom: u32) Writer.Error!void {
 
 /// Makes the whole screen the scrolling region again: `CSI r`, DECSTBM with no
 /// parameters. What a program that set a region runs before it gives the
-/// screen back.
+/// screen back. It moves the cursor to the top-left of the screen.
 pub fn scrollRegionReset(w: *Writer) Writer.Error!void {
     try csi0(w, 'r');
 }
