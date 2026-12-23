@@ -11,6 +11,8 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - **`checkText` and the writers that take text refuse C1 controls**, U+0080 to U+009F in UTF-8 and as a lone byte, as
   they do C0 controls and DEL, and `printable` strips them: a terminal that reads C1 ends the string at one. Text in
   which such a byte is part of another codepoint is unchanged.
+- **`ClipboardReply.target` is optional**, null for a reply that names no selection. tmux answers that way, and
+  `parseClipboardReply` and `KeyParser` read it.
 - **A `Csi` may hold C0 controls**, where a terminal goes on with a sequence past one: they stay in `params` and
   `intermediates`, `param` reads past them, `controls` gives them in order, and `body` is all of what the sequence
   carries. `parseCsi` returns null for a sequence that has not ended behind one, where it called the sequence abandoned.

@@ -162,6 +162,7 @@ test "every answer this package asks for reads as the one reply it is" {
         .{ .bytes = "\x1b[?12;40;1R", .tag = .extended_cursor_position },
         .{ .bytes = "\x1bP1+r5463\x1b\\", .tag = .capability },
         .{ .bytes = "\x1b]52;c;aGk=\x07", .tag = .clipboard },
+        .{ .bytes = "\x1b]52;;aGk=\x07", .tag = .clipboard },
         .{ .bytes = "\x1b[>1;2;3;29;30;40;100;101 q", .tag = .extra_cursor_support },
         .{ .bytes = "\x1b[>1;100 q", .tag = .extra_cursor_support },
         .{ .bytes = "\x1b[> q", .tag = .extra_cursor_support },

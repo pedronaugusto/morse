@@ -120,8 +120,9 @@ pub fn clipboardRequest(w: *Writer, target: Clipboard) Writer.Error!void {
 /// A terminal's answer to `clipboardRequest`, still in base64.
 pub const ClipboardReply = struct {
     /// The selection the terminal answered for. When the reply names several
-    /// selections, this is the first.
-    target: Clipboard,
+    /// selections, this is the first; null when it names none, which is how
+    /// tmux answers whatever it was asked for.
+    target: ?Clipboard,
     /// The base64 payload, verified well-formed by `parseClipboardReply`.
     ///
     /// A sub-slice of the bytes handed to that function, borrowed rather than
@@ -153,18 +154,18 @@ pub fn parseClipboardReply(bytes: []const u8) ?ClipboardReply {
     if (!std.mem.startsWith(u8, bytes, prefix)) return null;
     const body = seq.stripStringTerminator(bytes[prefix.len..]) orelse return null;
 
-    // The spec allows the selection field to name more than one selection, so
-    // it is a run of selection bytes rather than a single one.
+    // The spec allows the selection field to name more than one selection, or
+    // none, so it is a run of selection bytes rather than a single one.
     const separator = std.mem.findScalar(u8, body, ';') orelse return null;
     const selections = body[0..separator];
-    if (selections.len == 0) return null;
     for (selections) |c| {
         if (Clipboard.fromChar(c) == null) return null;
     }
 
     const data = body[separator + 1 ..];
     if (!base64.isValid(data)) return null;
-    return .{ .target = Clipboard.fromChar(selections[0]).?, .data = data };
+    const target: ?Clipboard = if (selections.len == 0) null else Clipboard.fromChar(selections[0]).?;
+    return .{ .target = target, .data = data };
 }
 
 /// `decodeClipboard`'s `out` is shorter than the decoded payload.
@@ -278,6 +279,14 @@ test "parseClipboardReply accepts a BEL terminator and a multi-selection field" 
     try std.testing.expectEqualStrings("foo", try decodeClipboard(reply, &buffer));
 }
 
+test "parseClipboardReply reads a reply that names no selection" {
+    const reply = parseClipboardReply("\x1b]52;;aGk=\x1b\\").?;
+    try std.testing.expectEqual(@as(?Clipboard, null), reply.target);
+
+    var buffer: [8]u8 = undefined;
+    try std.testing.expectEqualStrings("hi", try decodeClipboard(reply, &buffer));
+}
+
 test "parseClipboardReply accepts an empty selection payload" {
     const reply = parseClipboardReply("\x1b]52;c;\x1b\\").?;
     try std.testing.expectEqual(@as(usize, 0), reply.decodedLen());
@@ -296,8 +305,8 @@ test "parseClipboardReply returns null on anything it does not recognise" {
         "\x1b[52;c;aGk=\x1b\\", // CSI, not OSC
         "\x1b]52;c;?\x1b\\", // the request, not a reply
         "\x1b]52;z;aGk=\x1b\\", // no such selection
-        "\x1b]52;;aGk=\x1b\\", // empty selection field
         "\x1b]52;caGk=\x1b\\", // no separator
+        "\x1b]52;;?\x1b\\", // a request that names no selection
         "\x1b]52;c;aGk\x1b\\", // length not a multiple of four
         "\x1b]52;c;a*k=\x1b\\", // not an alphabet character
         "\x1b]52;c;a=k=\x1b\\", // padding in the middle
@@ -350,6 +359,7 @@ test "fuzz parseClipboardReply and decodeClipboard" {
         "\x1b]52;c;aGk=\x1b\\",
         "\x1b]52;p;Zm9vYmFy\x07",
         "\x1b]52;pc;\x1b\\",
+        "\x1b]52;;aGk=\x1b\\",
         "\x1b]52;7;Zg==\x1b\\",
         "\x1b]52;c;?\x1b\\",
         "\x1b]52;c;aB==\x1b\\",
@@ -371,10 +381,11 @@ test "fuzz parseClipboardReply and decodeClipboard" {
 
             var output: [128]u8 = undefined;
             var w: Writer = .fixed(&output);
-            try clipboardWrite(&w, reply.target, plain);
+            const target = reply.target orelse .clipboard;
+            try clipboardWrite(&w, target, plain);
 
             const again = parseClipboardReply(w.buffered()).?;
-            try std.testing.expectEqual(reply.target, again.target);
+            try std.testing.expectEqual(target, again.target);
             try std.testing.expectEqualStrings(reply.data, again.data);
 
             var redecoded: [48]u8 = undefined;
