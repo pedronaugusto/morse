@@ -323,12 +323,12 @@ pub const SizedText = struct {
 ///
 /// The metadata is a `:`-separated list of `key=value` pairs, each key one
 /// lowercase letter and each value a run of decimal digits, no key twice. A
-/// key this package does not write is read and ignored, so a key the
-/// protocol adds later does not lose the text. A key it does write with a
-/// value out of the range `TextSize` holds makes the whole sequence null,
-/// as does any metadata outside that grammar: a reader has no size to draw
-/// it at. `numerator` above `denominator` is read as written, as
-/// `textSize` writes it.
+/// key this package does not write is read and ignored, whatever number it
+/// has, so a key the protocol adds later does not lose the text. A key it
+/// does write with a value out of the range `TextSize` holds makes the whole
+/// sequence null, as does any metadata outside that grammar: a reader has no
+/// size to draw it at. `numerator` above `denominator` is read as written,
+/// as `textSize` writes it.
 pub fn parseTextSize(body: []const u8) ?SizedText {
     const prefix = "66;";
     if (!std.mem.startsWith(u8, body, prefix)) return null;
@@ -349,15 +349,16 @@ pub fn parseTextSize(body: []const u8) ?SizedText {
         for (pair[2..]) |b| {
             if (b < '0' or b > '9') return null;
         }
-        // Digits only, so the one error left is a value past a byte.
-        const value = std.fmt.parseInt(u8, pair[2..], 10) catch return null;
+        // Digits only, so the one error left is a value past a byte, which
+        // is past every range `TextSize` holds.
+        const value: ?u8 = std.fmt.parseInt(u8, pair[2..], 10) catch null;
         switch (pair[0]) {
-            's' => size.scale = aegis.int.cast(u3, value) catch return null,
-            'w' => size.width = aegis.int.cast(u3, value) catch return null,
-            'n' => size.numerator = aegis.int.cast(u4, value) catch return null,
-            'd' => size.denominator = aegis.int.cast(u4, value) catch return null,
-            'v' => size.vertical = std.enums.fromInt(VerticalAlign, value) orelse return null,
-            'h' => size.horizontal = std.enums.fromInt(HorizontalAlign, value) orelse return null,
+            's' => size.scale = aegis.int.cast(u3, value orelse return null) catch return null,
+            'w' => size.width = aegis.int.cast(u3, value orelse return null) catch return null,
+            'n' => size.numerator = aegis.int.cast(u4, value orelse return null) catch return null,
+            'd' => size.denominator = aegis.int.cast(u4, value orelse return null) catch return null,
+            'v' => size.vertical = std.enums.fromInt(VerticalAlign, value orelse return null) orelse return null,
+            'h' => size.horizontal = std.enums.fromInt(HorizontalAlign, value orelse return null) orelse return null,
             else => {},
         }
     }
@@ -529,6 +530,11 @@ test "parseTextSize reads a key it does not write and ignores it" {
     try std.testing.expectEqualStrings("a;b", read.text);
     try std.testing.expectEqual(@as(u3, 0), parseTextSize("66;s=0;a").?.size.scale);
     try std.testing.expectEqual(@as(u3, 2), parseTextSize("66;s=0002;a").?.size.scale);
+    for ([_][]const u8{ "66;s=2:x=300;a", "66;x=99999999999999999999:s=2;a" }) |body| {
+        const wide = parseTextSize(body).?;
+        try std.testing.expectEqual(TextSize{ .scale = 2 }, wide.size);
+        try std.testing.expectEqualStrings("a", wide.text);
+    }
 }
 
 test "parseHyperlink reads params before the first semicolon and the URI after it" {

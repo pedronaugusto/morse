@@ -61,6 +61,7 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   the answer to the probe's.
 - `graphics.parse` reads past a key it does not name whatever its value, a letter or a negative number included, where
   a response holding `z=-1` or `t=d` was no response.
+- `parseTextSize` ignores a key it does not know whatever its number, where one past 255 lost the text.
 - A C0 control inside a control sequence or a short escape no longer cuts it: `strip` and `Stripper` keep the control
   and take the whole sequence out, and `parseCsi` frames it to its final byte.
 - `CAN` and `SUB` cancel a control string, as a terminal reads them: `parseControlString` ends it in front of them,
