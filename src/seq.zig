@@ -16,6 +16,13 @@ pub const esc: u8 = 0x1b;
 /// nothing else there.
 pub const bel: u8 = 0x07;
 
+/// `CAN` (0x18). A terminal reading it inside a sequence or a control string
+/// drops what it was reading and goes on with text.
+pub const can: u8 = 0x18;
+
+/// `SUB` (0x1a), which cancels a sequence or a control string as `CAN` does.
+pub const sub: u8 = 0x1a;
+
 /// `ST`, the string terminator, spelled `ESC \`. The form this package writes
 /// everywhere it has a choice, and the one its parsers prefer.
 pub const st = "\x1b\\";
@@ -198,10 +205,11 @@ pub fn stripStringTerminator(bytes: []const u8) ?[]const u8 {
     else
         return null;
 
-    // Either byte ends or abandons a control string. Seeing one in the body
-    // means the final terminator belongs to a later sequence.
-    if (std.mem.findScalar(u8, body, bel) != null) return null;
-    if (std.mem.findScalar(u8, body, esc) != null) return null;
+    // Any of these ends or abandons a control string. Seeing one in the body
+    // means the final terminator belongs to a later sequence, or to none.
+    for ([_]u8{ bel, esc, can, sub }) |end| {
+        if (std.mem.findScalar(u8, body, end) != null) return null;
+    }
     return body;
 }
 
@@ -336,4 +344,6 @@ test "stripStringTerminator accepts ST and BEL and nothing else" {
     try std.testing.expect(stripStringTerminator("") == null);
     try std.testing.expect(stripStringTerminator("one\x07two\x1b\\") == null);
     try std.testing.expect(stripStringTerminator("one\x1b\\two\x1b\\") == null);
+    try std.testing.expect(stripStringTerminator("one\x18two\x1b\\") == null);
+    try std.testing.expect(stripStringTerminator("one\x1atwo\x07") == null);
 }

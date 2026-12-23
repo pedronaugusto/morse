@@ -100,12 +100,13 @@ pub const ControlString = struct {
     /// Borrowed.
     body: []const u8,
     /// How many bytes the string took, from the `ESC` through its
-    /// terminator, or up to the `ESC` that abandoned it.
+    /// terminator, or up to the byte that abandoned it.
     len: ByteCount,
     /// Whether a terminator ended it. False for a string abandoned by an
-    /// `ESC` that does not begin an `ST`: that `ESC` is the next sequence
-    /// beginning, so the string ends in front of it, unfinished, and what it
-    /// carried is not to be acted on.
+    /// `ESC` that does not begin an `ST`, which is the next sequence
+    /// beginning, or by `CAN` or `SUB`, which cancel the string and put the
+    /// terminal back to reading text. The string ends in front of that byte,
+    /// unfinished, and what it carried is not to be acted on.
     terminated: bool,
 };
 
@@ -113,10 +114,11 @@ pub const ControlString = struct {
 ///
 /// `ST` is the terminator the standard names and `BEL` the one xterm has
 /// always accepted, so both end a string here; this package writes `ST`
-/// everywhere it has the choice. `bytes` starts with the `ESC` and may run
-/// on past the string. Null when `bytes` does not start with one of the five
-/// introducers, or does not yet hold the byte that ends it -- which includes
-/// a final `ESC` whose next byte has not arrived.
+/// everywhere it has the choice. `CAN`, `SUB` and any other `ESC` abandon the
+/// string, which then ends in front of them. `bytes` starts with the `ESC`
+/// and may run on past the string. Null when `bytes` does not start with one
+/// of the five introducers, or does not yet hold the byte that ends it --
+/// which includes a final `ESC` whose next byte has not arrived.
 pub fn parseControlString(bytes: []const u8) ?ControlString {
     if (bytes.len < 2 or bytes[0] != seq.esc) return null;
     switch (bytes[1]) {
@@ -125,20 +127,18 @@ pub fn parseControlString(bytes: []const u8) ?ControlString {
     }
     var i: usize = 2;
     while (i < bytes.len) : (i += 1) {
-        if (bytes[i] == seq.bel) return .{
-            .introducer = bytes[1],
-            .body = bytes[2..i],
-            .len = ByteCount.fromRaw(i + 1),
-            .terminated = true,
+        // How long the terminator is; an abandoned string has none.
+        const terminator: usize = switch (bytes[i]) {
+            seq.bel => 1,
+            seq.esc => if (i + 1 >= bytes.len) return null else if (bytes[i + 1] == '\\') 2 else 0,
+            seq.can, seq.sub => 0,
+            else => continue,
         };
-        if (bytes[i] != seq.esc) continue;
-        if (i + 1 >= bytes.len) return null;
-        const terminated = bytes[i + 1] == '\\';
         return .{
             .introducer = bytes[1],
             .body = bytes[2..i],
-            .len = ByteCount.fromRaw(if (terminated) i + 2 else i),
-            .terminated = terminated,
+            .len = ByteCount.fromRaw(i + terminator),
+            .terminated = terminator != 0,
         };
     }
     return null;
@@ -207,6 +207,17 @@ test "a control string ends at ST or BEL, and an ESC that is not ST abandons it"
     try testing.expect(!cut.terminated);
     try testing.expectEqual(@as(usize, 7), cut.len.raw());
     try testing.expectEqualStrings("0;tit", cut.body);
+}
+
+test "CAN and SUB abandon a control string in front of themselves" {
+    for ([_]u8{ seq.can, seq.sub }) |cancel| {
+        for ("]PX^_") |introducer| {
+            const cut = parseControlString(&.{ seq.esc, introducer, '0', ';', 'x', cancel, 'a', seq.bel }).?;
+            try testing.expect(!cut.terminated);
+            try testing.expectEqual(@as(usize, 5), cut.len.raw());
+            try testing.expectEqualStrings("0;x", cut.body);
+        }
+    }
 }
 
 test "a control string not all here yet is not framed" {

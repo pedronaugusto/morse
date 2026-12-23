@@ -243,8 +243,8 @@ pub const KeyParser = struct {
     /// a private field.
     pub const Skipping = enum {
         /// A control string: `OSC`, `DCS`, `SOS`, `PM` or `APC`. It ends at
-        /// `BEL`, or at the `ESC` that either opens its `ST` or begins the
-        /// next sequence.
+        /// `BEL`, at the `ESC` that either opens its `ST` or begins the next
+        /// sequence, or in front of the `CAN` or `SUB` that cancels it.
         string,
         /// Anything else, which ends at its final byte.
         sequence,
@@ -588,6 +588,8 @@ pub const Events = struct {
                 const b = p.buffer[p.start];
                 switch (kind) {
                     .string => {
+                        // Left where it is, as the key it is.
+                        if (b == seq.can or b == seq.sub) break :outer;
                         if (b == seq.bel) {
                             p.start += 1;
                             p.dropped += 1;
@@ -801,10 +803,10 @@ fn decodeShortEscape(bytes: []const u8) Decoded {
 /// Frames a control string: `OSC`, `DCS`, `SOS`, `PM` or `APC` up to its
 /// terminator, `ST` or `BEL`, with `framing.parseControlString`.
 ///
-/// An `ESC` that is not the start of an `ST` abandons the string, which is
-/// how a terminal that was interrupted mid-reply does not eat the sequence
-/// that follows: what there is goes back, and reading starts again at the
-/// `ESC`.
+/// An `ESC` that is not the start of an `ST` abandons the string, and so do
+/// `CAN` and `SUB`, which is how a terminal that was interrupted mid-reply
+/// does not eat what follows: what there is goes back, and reading starts
+/// again at that byte.
 fn decodeString(bytes: []const u8) Decoded {
     const string = framing.parseControlString(bytes) orelse return .incomplete;
     return ready(.{ .unhandled = bytes[0..string.len.raw()] }, string.len.raw());
@@ -2002,6 +2004,33 @@ test "a control string a terminal abandoned does not eat what follows" {
     try std.testing.expectEqual(@as(?Event, null), events.next());
 }
 
+test "a control string cancelled by CAN or SUB does not eat what follows" {
+    for ([_]struct { byte: u8, key: u21 }{ .{ .byte = 0x18, .key = 'x' }, .{ .byte = 0x1a, .key = 'z' } }) |cancel| {
+        // One that fits the buffer, and one too long for it.
+        for ([_]usize{ 10, KeyParser.min_buffer * 2 }) |len| {
+            var input: [KeyParser.min_buffer * 2 + 2]u8 = @splat('x');
+            input[0] = seq.esc;
+            input[1] = ']';
+            input[len] = cancel.byte;
+            input[len + 1] = 'a';
+
+            var storage: [KeyParser.min_buffer]u8 = undefined;
+            var parser: KeyParser = .init(&storage);
+            var events = parser.feed(input[0 .. len + 2]);
+            switch (events.next().?) {
+                .unhandled => |bytes| try std.testing.expectEqualStrings(input[0..len], bytes),
+                .overflow => |n| try std.testing.expectEqual(len, n),
+                else => return error.TestUnexpectedResult,
+            }
+            const held = events.next().?.key;
+            try std.testing.expectEqual(Key{ .char = cancel.key }, held.key);
+            try std.testing.expect(held.mods.ctrl);
+            try std.testing.expectEqual(Key{ .char = 'a' }, events.next().?.key.key);
+            try std.testing.expectEqual(@as(?Event, null), events.next());
+        }
+    }
+}
+
 test "a sequence split across feeds is one event when it is whole" {
     var storage: [KeyParser.min_buffer]u8 = undefined;
     var parser: KeyParser = .init(&storage);
@@ -2802,11 +2831,13 @@ fn frameSs3(bytes: []const u8) ?usize {
     return if (i == 2) 2 else 1;
 }
 
-/// BEL and ST terminate strings; a bare ESC starts the next sequence.
+/// BEL and ST terminate strings; a bare ESC starts the next sequence, and
+/// CAN and SUB cancel the string they stand in.
 fn frameString(bytes: []const u8) ?usize {
     var i: usize = 2;
     while (i < bytes.len) : (i += 1) {
         if (bytes[i] == seq.bel) return i + 1;
+        if (bytes[i] == 0x18 or bytes[i] == 0x1a) return i;
         if (bytes[i] == seq.esc) {
             if (i + 1 == bytes.len) return null;
             return if (bytes[i + 1] == '\\') i + 2 else i;
@@ -2860,6 +2891,7 @@ const framing_pieces = [_][]const u8{
     "\x1b]52;c;aGk=\x1b\\",
     "\x1b]11;rgb:1c1c/1c1c/1c1c\x07",
     "\x1b]x",
+    "\x1b]x\x18",
     "\x1bP+q436f\x1b\\",
     "\x1b_Gi=31;OK\x1b\\",
     "\x1b(B",

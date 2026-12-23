@@ -120,9 +120,20 @@ pub const Stripper = struct {
                     else => s.state = .text,
                 },
                 .string => {
-                    const at = std.mem.findAny(u8, bytes[i..], &.{ seq.bel, seq.esc }) orelse return;
-                    i += at + 1;
-                    s.state = if (bytes[i - 1] == seq.bel) .text else .string_escape;
+                    i += std.mem.findAny(u8, bytes[i..], &.{ seq.bel, seq.esc, seq.can, seq.sub }) orelse return;
+                    switch (bytes[i]) {
+                        seq.bel => {
+                            s.state = .text;
+                            i += 1;
+                        },
+                        seq.esc => {
+                            s.state = .string_escape;
+                            i += 1;
+                        },
+                        // `CAN` or `SUB` cancels the string and is read again
+                        // as the C0 control it is.
+                        else => s.state = .text,
+                    }
                 },
                 .string_escape => {
                     if (bytes[i] == '\\') {
@@ -378,6 +389,8 @@ test "the C0 controls stay and the C1 controls go, in both spellings" {
 test "an abandoned sequence ends in front of the byte that abandoned it" {
     try expectStrip("\nx", "\x1b[12\nx");
     try expectStrip("x", "\x1b]0;tit\x1b[1mx");
+    try expectStrip("\x18shown", "\x1b]0;tit\x18shown");
+    try expectStrip("\x1ashown", "\x1bPq#0\x1ashown\x1b_G;\x1b\\");
     try expectStrip("x", "\x1b[1;2\x1b[mx");
 }
 
@@ -465,6 +478,7 @@ test "fuzz Stripper" {
         "\x1b[1mbold\x1b[0m",
         "\x1b]8;;u\x1b\\t\x1b]8;;\x1b\\",
         "\u{9b}\xc2\x9b\x9b\xe2\x82",
+        "\x1b]0;t\x18a\x1bPq\x1ab",
     };
     const property = struct {
         // Every place the input can be split, which is what "any split" says.

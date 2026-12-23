@@ -36,6 +36,9 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 ### Fixed
 
 - The documentation comments of `ByteCount` and `Csi` sit on the names they describe.
+- `CAN` and `SUB` cancel a control string, as a terminal reads them: `parseControlString` ends it in front of them,
+  not terminated, `strip` and `Stripper` keep the text after them, `KeyParser` reads them and what follows as keys, and
+  no reply parser reads a string that holds one.
 
 ## [0.9.1] - 2026-12-20
 
