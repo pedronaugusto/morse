@@ -407,7 +407,8 @@ fn isLegacyAscii(cp: u21) bool {
 
 /// Kitty's `encode_printable_ascii_key_legacy`: an ASCII key with shift,
 /// alt, control or both of the last two, as the legacy forms spell it.
-/// False for a combination they have no spelling for.
+/// False for a combination they have no spelling for. Shift and a letter
+/// with no shifted form given type its capital, as in the legacy encoding.
 fn printableAsciiLegacy(w: anytype, cp: u21, shifted: ?u21, all_mods: u8) !bool {
     const shift: u8 = 1;
     const alt: u8 = 2;
@@ -423,7 +424,7 @@ fn printableAsciiLegacy(w: anytype, cp: u21, shifted: ?u21, all_mods: u8) !bool 
     if (wide >= 0x80) return false;
     const key: u8 = @intCast(wide);
     if (all_mods == shift) {
-        try w.writeByte(key);
+        try w.writeByte(if (shifted == null) std.ascii.toUpper(key) else key);
     } else if (mods == alt) {
         try w.writeAll(&.{ seq.esc, key });
     } else if (mods == ctrl) {
@@ -801,6 +802,16 @@ test "event types add repeat and release, and keep enter, tab and backspace rele
     const locked: Modifiers = .{ .num_lock = true, .caps_lock = true };
     try expectKey("\r", .{ .key = .enter, .mods = locked }, enc);
     try expectKey("", .{ .key = .enter, .mods = locked, .kind = .release }, enc);
+}
+
+test "shift and a letter type its capital under every flag that keeps the legacy form" {
+    for ([_]u5{ 0b10, 0b100, 0b110, 0b10000, 0b10110 }) |bits| {
+        const enc = kittyFlags(bits);
+        try expectKey("A", charKey('a', shift_held), enc);
+        try expectKey("Z", charKey('z', shift_held), enc);
+        try expectKey("1", charKey('1', shift_held), enc);
+        try expectKey("a", charKey('a', .{}), enc);
+    }
 }
 
 test "alternate keys report the shifted key with shift and the base layout key always" {

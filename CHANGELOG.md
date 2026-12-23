@@ -67,6 +67,8 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - `parseTextSize` ignores a key it does not know whatever its number, where one past 255 lost the text.
 - A pointer that moves with no button held is `press` true and `motion` true in the X10 and rxvt reports and the
   Windows console records too, as in the SGR report, where they called every such move a release.
+- `encodeKey` writes shift and a letter as its capital under the kitty flags that keep the legacy form, when the event
+  carries neither text nor a shifted form.
 - A C0 control inside a control sequence or a short escape no longer cuts it: `strip` and `Stripper` keep the control
   and take the whole sequence out, and `parseCsi` frames it to its final byte.
 - `CAN` and `SUB` cancel a control string, as a terminal reads them: `parseControlString` ends it in front of them,
