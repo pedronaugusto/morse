@@ -227,10 +227,15 @@ pub const Event = union(enum) {
 /// event arrives is the caller's problem, and so is the timeout the lone
 /// `ESC` needs — see `flush`.
 pub const KeyParser = struct {
-    /// The smallest buffer this parser accepts. Enough for every sequence a
-    /// terminal sends for a key — and only for those. A key that types more
-    /// than four codepoints, reported with its alternates, its modifiers and
-    /// its text, may be longer.
+    /// The smallest buffer this parser accepts: as long as the longest
+    /// sequence a terminal sends for a key whose text a `KeyEvent` holds
+    /// whole. That is a kitty key with both its alternates, every modifier,
+    /// its event type, `KeyEvent.text_capacity` bytes of text and its serial,
+    /// each number as wide as the protocol lets it be.
+    ///
+    /// The protocol does not bound the text a key may carry. A key with more
+    /// than an event holds is read with its text cut there when its sequence
+    /// fits the buffer, and is an `Event.overflow` when it does not.
     ///
     /// The same parser frames the replies that arrive on the same stream,
     /// and an OSC, DCS or APC reply is as long as whatever it carries: a
@@ -240,7 +245,18 @@ pub const KeyParser = struct {
     /// many bytes went — rather than being let through as the keypresses
     /// its bytes look like. Size the buffer for the questions the program
     /// asks.
-    pub const min_buffer = 64;
+    pub const min_buffer = seq.csi.len +
+        // The key, its shifted form and its base layout form: codepoints.
+        "1114111:1114111:1114111".len +
+        // The bitmask of all eight modifiers and one, and the event type.
+        ";256:3".len +
+        // The text takes most in the ASCII letters whose number has three
+        // digits: four bytes with a separator for one byte of text, where a
+        // codepoint of n bytes takes at most 5, 6 and 8 for n of 2, 3 and 4.
+        KeyEvent.text_capacity * ";126".len +
+        // The serial of the event, which this parser reads past.
+        ";2147483647".len +
+        "u".len;
 
     /// What a sequence too long for the buffer is still waiting for, while
     /// the rest of it is skipped past. Kept only by `KeyParser`: the type of
@@ -1940,6 +1956,42 @@ test "associated text of more than four codepoints is read whole, up to the capa
     try expectUnhandled("\x1b[97:1:2:3:4u");
 }
 
+test "the longest key whose text an event holds fits the smallest buffer" {
+    const long = "\x1b[1114111:1114110:1114109;256:3;126" ++ corpus.repeat(":126", KeyEvent.text_capacity - 1) ++ ";2147483647u";
+    try std.testing.expectEqual(@as(usize, KeyParser.min_buffer), long.len);
+    // Whole, and a byte at a time.
+    for ([_]usize{ long.len, 1 }) |read| {
+        var storage: [KeyParser.min_buffer]u8 = undefined;
+        var parser: KeyParser = .init(&storage);
+        var found: ?KeyEvent = null;
+        var offset: usize = 0;
+        while (offset < long.len) : (offset += read) {
+            var events = parser.feed(long[offset..][0..read]);
+            while (events.next()) |event| {
+                try std.testing.expectEqual(@as(?KeyEvent, null), found);
+                found = event.key;
+            }
+        }
+        const ev = found.?;
+        try std.testing.expectEqual(Key{ .char = 0x10ffff }, ev.key);
+        try std.testing.expectEqual(@as(?u21, 0x10fffe), ev.shifted);
+        try std.testing.expectEqual(@as(?u21, 0x10fffd), ev.base);
+        try std.testing.expectEqual(Modifiers.fromBits(255), ev.mods);
+        try std.testing.expectEqual(Kind.release, ev.kind);
+        try std.testing.expectEqualStrings(corpus.repeat("~", KeyEvent.text_capacity), ev.text());
+        try std.testing.expectEqual(@as(usize, 0), parser.pending().len);
+    }
+}
+
+test "text of any codepoints an event holds takes no more room than letters do" {
+    // The widest number of each length in UTF-8, and how many an event holds.
+    for ([_]u21{ 0x7e, 0x7ff, 0xffff, 0x10ffff }) |cp| {
+        const bytes: usize = try std.unicode.utf8CodepointSequenceLength(cp);
+        const held = KeyEvent.text_capacity / bytes;
+        try std.testing.expect(held * std.fmt.count(":{d}", .{cp}) <= KeyEvent.text_capacity * ":126".len);
+    }
+}
+
 test "associated text is read from the arrow, home and end finals as it is from CSI u and CSI n ~" {
     try std.testing.expectEqualStrings("a", oneKey("\x1b[1;6;97H").?.text());
     try std.testing.expectEqualStrings("ab", oneKey("\x1b[1;1;97:98A").?.text());
@@ -2476,23 +2528,24 @@ test "a sequence longer than the buffer is reported, and the stream resumes at i
 test "an overflowing control string keeps the escape at the buffer boundary" {
     for ([_]u8{ ']', 'P', 'X', '^', '_' }) |introducer| {
         for ([_][]const u8{ "\\\x1b[A", "[A" }) |ending| {
-            var input: [68]u8 = undefined;
+            const full = KeyParser.min_buffer;
+            var input: [full + 4]u8 = undefined;
             input[0] = seq.esc;
             input[1] = introducer;
-            @memset(input[2..63], 'x');
-            input[63] = seq.esc;
-            @memcpy(input[64..][0..ending.len], ending);
+            @memset(input[2 .. full - 1], 'x');
+            input[full - 1] = seq.esc;
+            @memcpy(input[full..][0..ending.len], ending);
             for ([_]bool{ false, true }) |split| {
-                var buffer: [KeyParser.min_buffer]u8 = undefined;
+                var buffer: [full]u8 = undefined;
                 var parser = KeyParser.init(&buffer);
-                var events = parser.feed(input[0..if (split) 64 else 64 + ending.len]);
+                var events = parser.feed(input[0..if (split) full else full + ending.len]);
                 if (split) {
                     try std.testing.expect(events.next() == null);
-                    events = parser.feed(input[64..][0..ending.len]);
+                    events = parser.feed(input[full..][0..ending.len]);
                 }
                 const overflow = events.next();
                 try std.testing.expect(overflow != null);
-                try std.testing.expectEqual(@as(usize, if (ending[0] == '\\') 65 else 63), overflow.?.overflow);
+                try std.testing.expectEqual(@as(usize, if (ending[0] == '\\') full + 1 else full - 1), overflow.?.overflow);
                 try std.testing.expectEqualDeep(Event{ .key = .{ .key = .up } }, events.next().?);
                 try std.testing.expect(events.next() == null);
                 try std.testing.expectEqual(@as(usize, 0), parser.pending().len);
@@ -2504,11 +2557,11 @@ test "an overflowing control string keeps the escape at the buffer boundary" {
 test "flushing an overflowing string counts its undecided escape" {
     var buffer: [KeyParser.min_buffer]u8 = undefined;
     var parser = KeyParser.init(&buffer);
-    var first = parser.feed("\x1b]" ++ corpus.repeat("x", 62));
+    var first = parser.feed("\x1b]" ++ corpus.repeat("x", KeyParser.min_buffer - 2));
     try std.testing.expect(first.next() == null);
     var tail = parser.feed("x\x1b");
     try std.testing.expect(tail.next() == null);
-    try std.testing.expectEqual(@as(usize, 66), parser.flush().?.overflow);
+    try std.testing.expectEqual(@as(usize, KeyParser.min_buffer + 2), parser.flush().?.overflow);
     try std.testing.expectEqual(@as(usize, 0), parser.pending().len);
 }
 

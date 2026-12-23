@@ -40,6 +40,11 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   column cannot be swapped without saying so.
 - **`Position` replaces `CursorPosition` and `CursorCell`**, one struct with the same two fields. `parseCursorPosition`
   returns it, `Reply.cursor_position` holds it, and `CursorSpan.cells` and `ExtraCursorAt.Where.cell` name cells by it.
+- **`KeyParser.min_buffer` is 107**, where it was 64: `KeyParser.init` asserts a buffer at least that long. A buffer
+  declared as `[KeyParser.min_buffer]u8` needs no change; one with a length of its own from 64 to 106 bytes does. It is
+  the longest sequence of a kitty key whose text a `KeyEvent` holds whole, with its alternates, modifiers, event type
+  and serial. Such a key with more than four codepoints of text could be an `Event.overflow` in a buffer of the
+  smallest size.
 
 ### Fixed
 

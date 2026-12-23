@@ -276,7 +276,7 @@ test "work: input counts and bounds hold across buffer and read sizes" {
     const text = try plainInput(std.testing.allocator, block);
     defer std.testing.allocator.free(text);
 
-    const buffers = [_]usize{ 64, 1024, 16 * 1024 };
+    const buffers = [_]usize{ key.KeyParser.min_buffer, 1024, 16 * 1024 };
     const reads = [_]usize{ 64, 977, 8192, block };
     var storage: [16 * 1024]u8 = undefined;
     for ([_][]const u8{ text, mixed }) |input| {

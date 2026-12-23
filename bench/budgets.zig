@@ -61,7 +61,7 @@ pub fn measure(gpa: std.mem.Allocator, io: std.Io, out: *Writer, selected: bench
     };
     for (streams) |stream| {
         context.stream = stream.bytes;
-        for ([_]usize{ 64, 1024, 16 * 1024 }) |size| {
+        for ([_]usize{ morse.KeyParser.min_buffer, 1024, 16 * 1024 }) |size| {
             context.buffer_size = size;
             for ([_]usize{ 64, 977, 8192, 128 * 1024 }) |read| {
                 context.read_size = read;
