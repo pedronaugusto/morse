@@ -228,7 +228,9 @@ pub const Event = union(enum) {
 /// `ESC` needs — see `flush`.
 pub const KeyParser = struct {
     /// The smallest buffer this parser accepts. Enough for every sequence a
-    /// terminal sends for a key, with room to spare — and only for those.
+    /// terminal sends for a key — and only for those. A key that types more
+    /// than four codepoints, reported with its alternates, its modifiers and
+    /// its text, may be longer.
     ///
     /// The same parser frames the replies that arrive on the same stream,
     /// and an OSC, DCS or APC reply is as long as whatever it carries: a
@@ -1132,7 +1134,7 @@ fn csiEvent(final: u8, params: Params) ?Event {
             if (!applyModifiers(&ev, params, 1)) return null;
             // The kitty encoder writes the text of these keys as it does for
             // `CSI u` and `CSI n ~`, so the three read it the same way.
-            if (!fillText(&ev, params, 2)) return null;
+            if (!fillText(&ev, params)) return null;
             return .{ .key = ev };
         },
         // Backtab, which is shift and tab spelled without a parameter.
@@ -1183,7 +1185,7 @@ fn tildeEvent(params: Params) ?Event {
             const key = tildeKey(n) orelse return null;
             var ev: KeyEvent = .{ .key = key };
             if (!applyModifiers(&ev, params, 1)) return null;
-            if (!fillText(&ev, params, 2)) return null;
+            if (!fillText(&ev, params)) return null;
             return .{ .key = ev };
         },
     }
@@ -1241,7 +1243,7 @@ fn kittyEvent(params: Params) ?Event {
     if (params.get(0, 1)) |shifted| ev.shifted = codepoint(shifted) orelse return null;
     if (params.get(0, 2)) |base| ev.base = codepoint(base) orelse return null;
     if (!applyModifiers(&ev, params, 1)) return null;
-    if (!fillText(&ev, params, 2)) return null;
+    if (!fillText(&ev, params)) return null;
     return .{ .key = ev };
 }
 
@@ -1292,17 +1294,17 @@ fn applyModifiers(ev: *KeyEvent, params: Params, index: usize) bool {
     return true;
 }
 
-/// Fills in the text from parameter `index`, whose sub-parameters are the
-/// codepoints the key produced.
+/// Fills in the text from `Params.text`, whose sub-parameters are the
+/// codepoints the key produced, however many there are.
 ///
 /// Text past `KeyEvent.text_capacity` is dropped at a codepoint boundary
 /// rather than cutting one in half, so `KeyEvent.text` is always valid UTF-8.
-fn fillText(ev: *KeyEvent, params: Params, index: usize) bool {
-    if (index >= params.count) return true;
-    var j: usize = 0;
-    while (j < params.subs[index]) : (j += 1) {
-        const value = params.get(index, j) orelse continue;
-        const cp = codepoint(value) orelse return false;
+fn fillText(ev: *KeyEvent, params: Params) bool {
+    var fields = std.mem.splitScalar(u8, params.text, ':');
+    while (fields.next()) |field| {
+        // `scanParams` read every number here, so what is not one is empty.
+        const scan = seq.scanInt(u32, field) orelse continue;
+        const cp = codepoint(scan.value) orelse return false;
         var scratch: [4]u8 = undefined;
         const n = std.unicode.utf8Encode(cp, &scratch) catch return false;
         if (@as(usize, ev.text_len) + n > KeyEvent.text_capacity) break;
@@ -1328,10 +1330,13 @@ const x10_mouse_fields = 3;
 /// reads. Three is all any keyboard protocol uses.
 const max_params = 8;
 
-/// The most sub-parameters one parameter may carry. Three is all the key
-/// field uses, and four is all the text field can spell within
-/// `KeyEvent.text_capacity`.
+/// The most sub-parameters kept of one parameter, and the most one may
+/// carry unless it is the text. Three is all the key field uses.
 const max_subparams = 4;
+
+/// The parameter that holds the text a key typed: one sub-parameter for each
+/// codepoint, and as many as the text has.
+const text_param = 2;
 
 /// The numbers between `CSI` and the final byte, split on `;` and then on
 /// `:`, with a missing number kept as null rather than as a zero — because
@@ -1342,6 +1347,9 @@ const Params = struct {
     values: [max_params][max_subparams]?u32 = undefined,
     subs: [max_params]u8 = undefined,
     count: u8 = 0,
+    /// The bytes of parameter `text_param`, which may have more
+    /// sub-parameters than `values` keeps. Borrowed.
+    text: []const u8 = "",
 
     /// Sub-parameter `j` of parameter `i`, or null when either is absent.
     fn get(p: Params, i: usize, j: usize) ?u32 {
@@ -1352,8 +1360,8 @@ const Params = struct {
 };
 
 /// Splits a parameter string, or returns null when it does not fit — too many
-/// parameters, too many sub-parameters, a number too large for a `u32`, or a
-/// byte that is neither a digit nor a separator.
+/// parameters, too many sub-parameters outside the text, a number too large
+/// for a `u32`, or a byte that is neither a digit nor a separator.
 fn scanParams(bytes: []const u8) ?Params {
     var params: Params = .{};
     if (bytes.len == 0) return params;
@@ -1365,9 +1373,12 @@ fn scanParams(bytes: []const u8) ?Params {
     params.values[0][0] = null;
 
     var rest = bytes;
+    // `rest` as it was at the front of parameter `i`.
+    var field = bytes;
     while (rest.len != 0) {
         switch (rest[0]) {
             ';' => {
+                if (i == text_param) params.text = field[0 .. field.len - rest.len];
                 i += 1;
                 if (i >= max_params) return null;
                 j = 0;
@@ -1375,22 +1386,25 @@ fn scanParams(bytes: []const u8) ?Params {
                 params.subs[i] = 1;
                 params.values[i][0] = null;
                 rest = rest[1..];
+                field = rest;
             },
             ':' => {
                 j += 1;
-                if (j >= max_subparams) return null;
-                params.subs[i] = @intCast(j + 1);
-                params.values[i][j] = null;
+                if (j < max_subparams) {
+                    params.subs[i] = @intCast(j + 1);
+                    params.values[i][j] = null;
+                } else if (i != text_param) return null;
                 rest = rest[1..];
             },
             '0'...'9' => {
                 const scan = seq.scanInt(u32, rest) orelse return null;
-                params.values[i][j] = scan.value;
+                if (j < max_subparams) params.values[i][j] = scan.value;
                 rest = rest[scan.len..];
             },
             else => return null,
         }
     }
+    if (i == text_param) params.text = field;
     return params;
 }
 
@@ -1899,6 +1913,27 @@ test "kitty associated text carries every codepoint it names" {
     // Outside ASCII, so the text is longer than the number of codepoints.
     try std.testing.expectEqualStrings("é", oneKey("\x1b[233;;233u").?.text());
     try std.testing.expectEqualStrings("🙂", oneKey("\x1b[97;;128578u").?.text());
+}
+
+test "associated text of more than four codepoints is read whole, up to the capacity" {
+    const letters = oneKey("\x1b[97;;97:98:99:100:101u").?;
+    try std.testing.expectEqual(Key{ .char = 'a' }, letters.key);
+    try std.testing.expectEqualStrings("abcde", letters.text());
+
+    // A conjunct one key types, as the encoder writes it.
+    const conjunct: KeyEvent = .typed("\u{915}\u{94d}\u{937}\u{94d}\u{92e}", .{});
+    try std.testing.expectEqual(@as(usize, 15), conjunct.text().len);
+    var buffer: [64]u8 = undefined;
+    var w: std.Io.Writer = .fixed(&buffer);
+    try key_encode.encodeKey(&w, conjunct, every_flag);
+    try std.testing.expectEqual(conjunct, oneKey(w.buffered()).?);
+
+    // Seventeen letters, one more than an event holds.
+    const long = oneKey("\x1b[97;;97" ++ corpus.repeat(":98", 15) ++ ":99u").?;
+    try std.testing.expectEqualStrings("a" ++ corpus.repeat("b", 15), long.text());
+
+    // The other fields still hold no more than they use.
+    try expectUnhandled("\x1b[97:1:2:3:4u");
 }
 
 test "associated text is read from the arrow, home and end finals as it is from CSI u and CSI n ~" {
@@ -4076,6 +4111,7 @@ fn keyCorpus(comptime visit: anytype, context: anytype) !void {
         "\x1b[1;1:2A",                           "\x1b[1;129A",         "\x1b[1;5:3P",           "\x1b[13;65~",
         "\x1b[97;;128578:128578:128578:128578u",
     }) |bytes| try visit(context, bytes);
+    try visit(context, "\x1b[2325;;2325:2381:2359:2381:2350u");
 
     // Win32 input mode.
     for (win32_named) |entry| try visit(context, entry.bytes);

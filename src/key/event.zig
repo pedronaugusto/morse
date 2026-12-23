@@ -246,9 +246,10 @@ pub const Kind = enum {
 /// A value, not a view: nothing here borrows, so an event can be stored,
 /// compared and passed on long after the bytes it came from are gone.
 pub const KeyEvent = struct {
-    /// The most bytes of text one event carries. Four codepoints, which is
-    /// more than any key produces in practice and the most the protocol's
-    /// sub-parameters can spell.
+    /// The most bytes of text one event carries: four codepoints of any
+    /// length, or more of the shorter ones. A key can type several, a
+    /// conjunct or a letter and its marks; text the protocol's associated
+    /// text spells past this is dropped at a codepoint boundary.
     pub const text_capacity = 16;
 
     /// Which key.

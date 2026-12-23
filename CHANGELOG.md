@@ -52,6 +52,8 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   among them, no longer wait for as many more as the codepoint would take.
 - `KeyParser` goes on from where it had got to in a sequence that arrives in many reads, rather than reading it from
   its start at each: a reply of a megabyte costs what its bytes do however it is cut.
+- A kitty key whose associated text is more than four codepoints is read as that key, with its text up to
+  `KeyEvent.text_capacity`, where the whole sequence was `Event.unhandled`.
 - A C0 control inside a control sequence or a short escape no longer cuts it: `strip` and `Stripper` keep the control
   and take the whole sequence out, and `parseCsi` frames it to its final byte.
 - `CAN` and `SUB` cancel a control string, as a terminal reads them: `parseControlString` ends it in front of them,
