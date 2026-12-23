@@ -762,7 +762,11 @@ pub const asciiKey = @import("key/event.zig").asciiKey;
 /// Reads one UTF-8 codepoint as a key.
 fn decodeUtf8(bytes: []const u8, mods: Modifiers, prefix: usize) Decoded {
     const n = std.unicode.utf8ByteSequenceLength(bytes[0]) catch return .{ .skip = prefix + 1 };
-    if (bytes.len < n) return .incomplete;
+    if (bytes.len < n) {
+        // Cut short only if what is there goes on with it.
+        for (bytes[1..]) |b| if (b & 0xc0 != 0x80) return .{ .skip = prefix + 1 };
+        return .incomplete;
+    }
     const cp = utf8.decode(bytes[0..n]) catch return .{ .skip = prefix + 1 };
 
     var ev: KeyEvent = .{ .key = .{ .char = cp }, .mods = mods };
@@ -2530,6 +2534,26 @@ test "a malformed UTF-8 byte is dropped rather than becoming a key" {
     try std.testing.expectEqual(Key{ .char = '(' }, broken[0].key.key);
 }
 
+test "a lead byte holds back nothing that cannot finish its codepoint" {
+    for ([_][]const u8{ "\xe9q", "\xf0\x9fq", "\x1b\xe9q" }) |bytes| {
+        const ev = oneKey(bytes).?;
+        try std.testing.expectEqual(Key{ .char = 'q' }, ev.key);
+    }
+
+    // An Escape behind one is a lone Escape.
+    var storage: [KeyParser.min_buffer]u8 = undefined;
+    var parser: KeyParser = .init(&storage);
+    var events = parser.feed("\xe9\x1b");
+    try std.testing.expectEqual(@as(?Event, null), events.next());
+    try std.testing.expect(parser.undecided());
+    try std.testing.expectEqual(Key.escape, parser.flush().?.key.key);
+
+    // One that can still be finished is held.
+    var held = parser.feed("\xf0\x9f\x99");
+    try std.testing.expectEqual(@as(?Event, null), held.next());
+    try std.testing.expectEqual(@as(usize, 3), parser.pending().len);
+}
+
 test "a sequence this parser cannot hold parameters for still comes back whole" {
     // Nine parameters, one more than the parser keeps.
     try expectUnhandled("\x1b[1;2;3;4;5;6;7;8;9A");
@@ -2807,14 +2831,12 @@ fn frameWithGrammar(bytes: []const u8, out: []Frame) []Frame {
     var i: usize = 0;
     while (i < bytes.len and frames < out.len) {
         if (bytes[i] != seq.esc) {
-            // Neither framer can look past a codepoint the bytes do not
-            // hold the whole of: what follows it might complete it, so a
-            // streaming framer waits there and frames nothing after it. A
-            // byte no codepoint starts with stands alone: nothing completes it.
-            if (bytes[i] >= 0x80) {
-                const n = std.unicode.utf8ByteSequenceLength(bytes[i]) catch 1;
-                if (i + n > bytes.len) break;
-            }
+            // Neither framer can look past a codepoint the end of the bytes
+            // cuts: what follows might complete it, so a streaming framer
+            // waits there and frames nothing after it. A byte no codepoint
+            // starts with, or one the next byte does not go on with, stands
+            // alone: nothing completes it.
+            if (cutCodepoint(bytes[i..])) break;
             i += 1;
             continue;
         }
@@ -2824,6 +2846,14 @@ fn frameWithGrammar(bytes: []const u8, out: []Frame) []Frame {
         i += used;
     }
     return out[0..frames];
+}
+
+/// Whether `bytes` is the start of a codepoint and holds too few bytes of it.
+fn cutCodepoint(bytes: []const u8) bool {
+    const n = std.unicode.utf8ByteSequenceLength(bytes[0]) catch return false;
+    if (n <= bytes.len) return false;
+    for (bytes[1..]) |b| if (b < 0x80 or b > 0xbf) return false;
+    return true;
 }
 
 /// Where the sequence beginning at `bytes[0]`, which is an `ESC`, ends, or
@@ -2852,7 +2882,8 @@ fn frameAlt(bytes: []const u8) ?usize {
     const b = bytes[1];
     if (b < 0x80) return 2;
     const n = std.unicode.utf8ByteSequenceLength(b) catch return 2;
-    if (1 + n > bytes.len) return null;
+    if (cutCodepoint(bytes[1..])) return null;
+    if (1 + n > bytes.len) return 2;
     _ = utf8.decode(bytes[1..][0..n]) catch return 2;
     return 1 + n;
 }
@@ -2980,6 +3011,8 @@ const framing_pieces = [_][]const u8{
     "\x1b[",
     "\x1ba",
     "\x1b\xf0\x9f\x99\x82",
+    "\xe9\x1b[A",
+    "\x1b\xf0\x9f",
     "a",
     "hello",
     "\xc3\xa9",

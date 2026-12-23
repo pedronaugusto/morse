@@ -48,6 +48,8 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - A sequence `KeyParser` reads that another one or a control cuts comes back as `Event.unhandled` up to that byte,
   where all of it after the `ESC` arrived as typed text; one too long for the buffer ends its `Event.overflow` there
   too, and the sequence that cut it is read.
+- A UTF-8 lead byte `KeyParser` cannot finish with the bytes behind it is dropped at once: those bytes, a lone `ESC`
+  among them, no longer wait for as many more as the codepoint would take.
 - A C0 control inside a control sequence or a short escape no longer cuts it: `strip` and `Stripper` keep the control
   and take the whole sequence out, and `parseCsi` frames it to its final byte.
 - `CAN` and `SUB` cancel a control string, as a terminal reads them: `parseControlString` ends it in front of them,
