@@ -79,9 +79,10 @@ explicitly strips them into a supplied buffer.
 
 `KeyParser` frames legacy and kitty keys, win32 input sequences, paste, focus, resize,
 mouse reports and replies in one stream. An unknown framed sequence becomes
-`Event.unhandled`. A lone ESC stays undecided until more input or `flush`, and
-`undecided` says when it is; the application decides when to settle it. Whole-sequence parsers return null for
-unrecognized or malformed input.
+`Event.unhandled`. A lone ESC, or an ESC and the byte that introduces a sequence, stays
+undecided until more input or `flush`, and `undecided` says when it is; the application
+decides when to settle it. Whole-sequence parsers return null for unrecognized or
+malformed input.
 
 `encodeKey` goes the other way, for a program that stands where a terminal
 stands: it writes a `KeyEvent` as the bytes a terminal sends for it, given

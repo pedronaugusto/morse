@@ -350,9 +350,10 @@ pub const KeyParser = struct {
     /// `KittyFlags.disambiguate_escape_codes` removes the need entirely by
     /// spelling Escape as `CSI 27 u`.
     ///
-    /// Returns the Escape key for a pending lone `ESC`, and `alt` with `[`
-    /// or `O` for a pending two-byte `ESC [` or `ESC O`, which are the other
-    /// two byte strings that are both a key and the start of a sequence.
+    /// Returns the Escape key for a pending lone `ESC`, and `alt` with the
+    /// second byte for a pending two-byte introducer: `ESC` and one of `[`,
+    /// `O`, `]`, `P`, `X`, `^`, `_`, a space or `!` to `/`, which are the
+    /// other byte strings that are both a key and the start of a sequence.
     /// Anything longer is a sequence the terminal began and did not finish:
     /// it is discarded and this returns null.
     pub fn flush(p: *KeyParser) ?Event {
@@ -376,7 +377,8 @@ pub const KeyParser = struct {
     }
 
     /// Whether what is pending is a key as well as the start of a sequence,
-    /// which only time can settle: a lone `ESC`, or `ESC [` or `ESC O`.
+    /// which only time can settle: a lone `ESC`, or an `ESC` and the one
+    /// byte that introduces a sequence, such as `ESC [` or `ESC ]`.
     ///
     /// Exactly the bytes `flush` turns into a key. A program that waits on
     /// its input with a timeout uses this to decide whether the escape
@@ -391,7 +393,7 @@ pub const KeyParser = struct {
         const held = p.pending();
         return switch (held.len) {
             1 => held[0] == seq.esc,
-            2 => held[0] == seq.esc and (held[1] == '[' or held[1] == 'O'),
+            2 => held[0] == seq.esc and introduces(held[1]),
             else => false,
         };
     }
@@ -791,12 +793,21 @@ fn decodeEscape(bytes: []const u8, report_key_up: bool, console: *win32.State) D
     };
 }
 
+/// Whether `ESC` and `b` begin a sequence, and are alt and the key `b` when
+/// nothing goes on with it.
+fn introduces(b: u8) bool {
+    return switch (b) {
+        '[', 'O', ']', 'P', 'X', '^', '_', 0x20...0x2f => true,
+        else => false,
+    };
+}
+
 /// Frames `ESC`, one or more intermediates, and a final byte.
 fn decodeShortEscape(bytes: []const u8) Decoded {
     var i: usize = 1;
     while (i < bytes.len and bytes[i] >= 0x20 and bytes[i] <= 0x2f) : (i += 1) {}
     if (i >= bytes.len) return .incomplete;
-    if (bytes[i] < 0x30 or bytes[i] > 0x7e) return .{ .skip = 1 };
+    if (bytes[i] < 0x30 or bytes[i] > 0x7e) return if (i == 2) abandonedIntroducer(bytes) else .{ .skip = 1 };
     return ready(.{ .unhandled = bytes[0 .. i + 1] }, i + 1);
 }
 
@@ -809,15 +820,17 @@ fn decodeShortEscape(bytes: []const u8) Decoded {
 /// again at that byte.
 fn decodeString(bytes: []const u8) Decoded {
     const string = framing.parseControlString(bytes) orelse return .incomplete;
-    return ready(.{ .unhandled = bytes[0..string.len.raw()] }, string.len.raw());
+    const len = string.len.raw();
+    if (len == 2) return abandonedIntroducer(bytes);
+    return ready(.{ .unhandled = bytes[0..len] }, len);
 }
 
-/// `ESC [` or `ESC O` followed straight away by a byte no sequence goes on
-/// with: alt and the introducer, as `KeyParser.flush` reads the same two
+/// A two-byte introducer followed straight away by a byte no sequence goes
+/// on with: alt and the introducer, as `KeyParser.flush` reads the same two
 /// bytes, and the byte after it is read as itself.
 fn abandonedIntroducer(bytes: []const u8) Decoded {
     aegis.assert.invariant(bytes.len > 2, "bytes.len > 2");
-    aegis.assert.invariant(bytes[1] == '[' or bytes[1] == 'O', "bytes[1] == '[' or bytes[1] == 'O'");
+    aegis.assert.invariant(introduces(bytes[1]), "introduces(bytes[1])");
     return ready(.{ .key = .{ .key = .{ .char = bytes[1] }, .mods = .{ .alt = true } } }, 2);
 }
 
@@ -1690,14 +1703,29 @@ test "a dollar intermediate after anything but one numbered key frames to its fi
     try expectUnhandled("\x1b[2:1$y");
 }
 
-test "ESC [ and ESC O abandoned for a control are alt keys, as flush reads them" {
-    for ([_]u8{ '[', 'O' }) |introducer| {
+test "an introducer abandoned for a control is an alt key, as flush reads it" {
+    for (" !\"#$%&'()*+,-./[O") |introducer| {
         var buffer: [4]Event = undefined;
         const events = collect(&.{ seq.esc, introducer, '\r' }, &buffer);
         try std.testing.expectEqual(@as(usize, 2), events.len);
         try std.testing.expectEqual(Key{ .char = introducer }, events[0].key.key);
         try std.testing.expectEqual(Modifiers{ .alt = true }, events[0].key.mods);
         try std.testing.expectEqual(Key.enter, events[1].key.key);
+    }
+    // A control string goes on past a carriage return; CAN and an ESC that
+    // is no ST abandon it.
+    for ("]PX^_") |introducer| {
+        var buffer: [4]Event = undefined;
+        const cancelled = collect(&.{ seq.esc, introducer, 0x18 }, &buffer);
+        try std.testing.expectEqual(@as(usize, 2), cancelled.len);
+        try std.testing.expectEqual(Key{ .char = introducer }, cancelled[0].key.key);
+        try std.testing.expectEqual(Modifiers{ .alt = true }, cancelled[0].key.mods);
+        try std.testing.expectEqual(Key{ .char = 'x' }, cancelled[1].key.key);
+
+        const cut = collect(&.{ seq.esc, introducer, seq.esc, '[', 'A' }, &buffer);
+        try std.testing.expectEqual(@as(usize, 2), cut.len);
+        try std.testing.expectEqual(Key{ .char = introducer }, cut[0].key.key);
+        try std.testing.expectEqual(Key.up, cut[1].key.key);
     }
 }
 
@@ -2203,20 +2231,18 @@ test "a lone escape is held, never guessed at" {
     try std.testing.expectEqual(@as(?Event, null), parser.flush());
 }
 
-test "flush resolves the two other sequences that are also keys" {
+test "flush resolves every two-byte introducer, each of which is alt and a key too" {
     var storage: [KeyParser.min_buffer]u8 = undefined;
-
-    var bracket: KeyParser = .init(&storage);
-    var first = bracket.feed("\x1b[");
-    try std.testing.expectEqual(@as(?Event, null), first.next());
-    const ev = bracket.flush().?.key;
-    try std.testing.expectEqual(Key{ .char = '[' }, ev.key);
-    try std.testing.expect(ev.mods.alt);
-
-    var letter: KeyParser = .init(&storage);
-    var second = letter.feed("\x1bO");
-    try std.testing.expectEqual(@as(?Event, null), second.next());
-    try std.testing.expectEqual(Key{ .char = 'O' }, letter.flush().?.key.key);
+    for (" !\"#$%&'()*+,-./[O]PX^_") |introducer| {
+        var parser: KeyParser = .init(&storage);
+        var events = parser.feed(&.{ seq.esc, introducer });
+        try std.testing.expectEqual(@as(?Event, null), events.next());
+        try std.testing.expect(parser.undecided());
+        const ev = parser.flush().?.key;
+        try std.testing.expectEqual(Key{ .char = introducer }, ev.key);
+        try std.testing.expectEqual(Modifiers{ .alt = true }, ev.mods);
+        try std.testing.expectEqual(@as(usize, 0), parser.pending().len);
+    }
 }
 
 test "undecided is true exactly when flush would settle a key" {
@@ -2755,7 +2781,7 @@ fn frameWithGrammar(bytes: []const u8, out: []Frame) []Frame {
 /// A length of one is a byte that introduces nothing: an `ESC` before a
 /// second `ESC`, or one whose sequence has a byte in it the grammar does not
 /// allow there. Either way one byte goes and the machine starts again. The
-/// exception is `ESC [` or `ESC O` with such a byte straight after it:
+/// exception is a two-byte introducer with such a byte straight after it:
 /// those two bytes are alt and a key, a frame of two.
 fn frameEscape(bytes: []const u8) ?usize {
     aegis.assert.invariant(bytes.len != 0, "bytes.len != 0");
@@ -2850,7 +2876,8 @@ fn frameShortEscape(bytes: []const u8) ?usize {
     var i: usize = 2;
     while (i < bytes.len and bytes[i] >= 0x20 and bytes[i] <= 0x2f) : (i += 1) {}
     if (i == bytes.len) return null;
-    return if (bytes[i] >= 0x30 and bytes[i] <= 0x7e) i + 1 else 1;
+    if (bytes[i] >= 0x30 and bytes[i] <= 0x7e) return i + 1;
+    return if (i == 2) 2 else 1;
 }
 
 /// The pieces the differential generator builds a stream out of: complete
@@ -3843,10 +3870,8 @@ fn keyCorpus(comptime visit: anytype, context: anytype) !void {
     var byte: u8 = 0;
     while (byte < 0x80) : (byte += 1) {
         try visit(context, &.{byte});
-        switch (byte) {
-            '[', 'O', ']', 'P', 'X', '^', '_', 0x1b, 0x20...0x2f => {},
-            else => try visit(context, &.{ 0x1b, byte }),
-        }
+        // Two escapes are two keys.
+        if (byte != 0x1b) try visit(context, &.{ 0x1b, byte });
     }
     for ([_][]const u8{ "\u{e9}", "\u{4e2d}", "\u{1f642}", "\x1b\u{e9}", "\x1b\u{441}" }) |text| try visit(context, text);
 

@@ -42,6 +42,9 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 ### Fixed
 
 - The documentation comments of `ByteCount` and `Csi` sit on the names they describe.
+- `KeyParser.flush` and `undecided` read a held `ESC` and any byte that introduces a sequence as alt and that key, as
+  they read `ESC [` and `ESC O`, so Alt+], Alt+Shift+P, Alt+Space and Alt with `!` to `/` arrive. The same two bytes
+  followed by one that abandons the sequence are that key too.
 - A C0 control inside a control sequence or a short escape no longer cuts it: `strip` and `Stripper` keep the control
   and take the whole sequence out, and `parseCsi` frames it to its final byte.
 - `CAN` and `SUB` cancel a control string, as a terminal reads them: `parseControlString` ends it in front of them,
