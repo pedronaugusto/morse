@@ -258,11 +258,12 @@ pub const Color = extern struct {
     ///
     /// "Nearest" is the low-cost perceptual distance from
     /// <https://www.compuphase.com/cmetric.htm>, the "redmean" weighting of
-    /// the three channels, squared and in integers: the metric and the
-    /// lowest-index tie-break anstyle-lossy uses, and the suite holds this
-    /// to an exhaustive search under it. termenv picks the cube entry a
-    /// channel at a time and compares it with one grey; this considers the
-    /// whole ramp, and is never farther.
+    /// the three channels, squared and in integers, the lowest index of
+    /// several as near; the suite holds this to an exhaustive search under
+    /// it. anstyle-lossy has the same formula with half the weight on green,
+    /// and so picks another entry for some colours. termenv picks the cube
+    /// entry a channel at a time and compares it with one grey; this
+    /// considers the whole ramp, and is never farther.
     pub fn fit(color: Color, profile: Profile, slots: ?*const Slots) Color {
         switch (profile) {
             .rgb => return color,
@@ -287,14 +288,15 @@ pub const Color = extern struct {
 
 /// How far apart two colours look, in the units `Color.fit` compares: the
 /// "redmean" approximation from <https://www.compuphase.com/cmetric.htm>,
-/// without the square root. The weights of red and blue move with how red
-/// the pair is, which is most of what a plain RGB distance gets wrong.
+/// without the square root and scaled by 512, which makes its weights whole.
+/// Those of red and blue move with how red the pair is, which is most of what
+/// a plain RGB distance gets wrong.
 fn distance(a: Rgb, b: Rgb) u32 {
     const red_sum = @as(i32, a.r) + b.r;
     const dr = @as(i32, a.r) - b.r;
     const dg = @as(i32, a.g) - b.g;
     const db = @as(i32, a.b) - b.b;
-    return @intCast((1024 + red_sum) * dr * dr + 1024 * dg * dg + (1534 - red_sum) * db * db);
+    return @intCast((1024 + red_sum) * dr * dr + 2048 * dg * dg + (1534 - red_sum) * db * db);
 }
 
 /// The six levels of a cube channel.
@@ -336,8 +338,8 @@ fn nearestEntry(color: Rgb) u8 {
     const r: i64 = color.r;
     const gc: i64 = color.g;
     const bc: i64 = color.b;
-    const a = 3582 - 2 * r + 2 * bc;
-    const minus_b = 2048 * r + r * r + 2048 * gc + 3068 * bc - 2 * r * bc + bc * bc;
+    const a = 4606 - 2 * r + 2 * bc;
+    const minus_b = 2048 * r + r * r + 4096 * gc + 3068 * bc - 2 * r * bc + bc * bc;
     // The lowest point is at minus_b / (2a); the grey below it is
     // (point - 8) / 10, floored.
     const below = @divFloor(minus_b - 16 * a, 20 * a);
@@ -1818,25 +1820,28 @@ test "a row of cells holding a style compares with memcmp" {
     try std.testing.expectEqualSlices(u8, std.mem.sliceAsBytes(&a), std.mem.sliceAsBytes(&b));
 }
 
-/// The selection code of two libraries that do what `Color.fit` does, ported
-/// from their source as oracles: anstyle-lossy 1.1.4 (Rust) and termenv
-/// (Go, `hexToANSI256Color`). Ported rather than run, so the suite needs
-/// neither toolchain; each function names the code it follows.
+/// What `Color.fit` is held to: an exhaustive search under the published
+/// formula, and the selection code of termenv (Go, `hexToANSI256Color`),
+/// ported rather than run, so the suite needs no other toolchain.
 const fit_oracle = struct {
-    /// anstyle-lossy's `distance`, verbatim.
-    fn lossyDistance(c1: Rgb, c2: Rgb) u32 {
-        const r_sum = @as(i32, c1.r) + @as(i32, c2.r);
-        const r_delta = @as(i32, c1.r) - @as(i32, c2.r);
-        const g_delta = @as(i32, c1.g) - @as(i32, c2.g);
-        const b_delta = @as(i32, c1.b) - @as(i32, c2.b);
-        const r = (2 * 512 + r_sum) * r_delta * r_delta;
-        const g = 4 * g_delta * g_delta * (1 << 8);
-        const b = (2 * 767 - r_sum) * b_delta * b_delta;
-        return @intCast(r + g + b);
+    /// The formula of <https://www.compuphase.com/cmetric.htm>, squared:
+    /// `(2 + r/256) * R^2 + 4 * G^2 + (2 + (255 - r)/256) * B^2`, where `r`
+    /// is the mean of the two reds. Exact in a 64-bit float: every term is a
+    /// whole number of 512ths.
+    fn redmean(c1: Rgb, c2: Rgb) f64 {
+        const mean = (float(c1.r) + float(c2.r)) / 2;
+        const r = float(c1.r) - float(c2.r);
+        const g = float(c1.g) - float(c2.g);
+        const b = float(c1.b) - float(c2.b);
+        return (2 + mean / 256) * r * r + 4 * g * g + (2 + (255 - mean) / 256) * b * b;
     }
 
-    /// anstyle-lossy's `XTERM_COLORS` above the placeholders, spelled out
-    /// rather than taken from `paletteRgb`.
+    fn float(channel: u8) f64 {
+        return @floatFromInt(channel);
+    }
+
+    /// The palette's colours above the slots, spelled out rather than taken
+    /// from `paletteRgb`.
     fn xtermColor(index: u8) Rgb {
         if (index >= 232) {
             const v: u8 = 8 + 10 * (index - 232);
@@ -1847,14 +1852,13 @@ const fit_oracle = struct {
         return .{ .r = levels[i / 36], .g = levels[(i / 6) % 6], .b = levels[i % 6] };
     }
 
-    /// anstyle-lossy's `find_xterm_match`: every entry from 16 up, the first
-    /// strictly nearest kept.
-    fn lossyXterm(color: Rgb) u8 {
+    /// Every entry from 16 up, the first strictly nearest kept.
+    fn nearestXterm(color: Rgb) u8 {
         var best_index: u16 = 16;
-        var best_distance = lossyDistance(color, xtermColor(16));
+        var best_distance = redmean(color, xtermColor(16));
         var index: u16 = best_index + 1;
         while (index < 256) : (index += 1) {
-            const d = lossyDistance(color, xtermColor(@intCast(index)));
+            const d = redmean(color, xtermColor(@intCast(index)));
             if (d < best_distance) {
                 best_index = index;
                 best_distance = d;
@@ -1863,12 +1867,12 @@ const fit_oracle = struct {
         return @intCast(best_index);
     }
 
-    /// anstyle-lossy's `Palette::find_match`.
-    fn lossyAnsi(color: Rgb, palette: *const Color.Slots) u8 {
+    /// Every slot, the first strictly nearest kept.
+    fn nearestAnsi(color: Rgb, palette: *const Color.Slots) u8 {
         var best_index: usize = 0;
-        var best_distance = lossyDistance(color, palette[0]);
+        var best_distance = redmean(color, palette[0]);
         for (palette[1..], 1..) |entry, index| {
-            const d = lossyDistance(color, entry);
+            const d = redmean(color, entry);
             if (d < best_distance) {
                 best_index = index;
                 best_distance = d;
@@ -1900,7 +1904,7 @@ const fit_oracle = struct {
         return .{ @intCast(16 + ci), @intCast(232 + gray_idx) };
     }
 
-    /// anstyle-lossy's `palette::VGA`.
+    /// The sixteen colours of VGA text mode.
     const vga: Color.Slots = .{
         .{ .r = 0, .g = 0, .b = 0 },      .{ .r = 170, .g = 0, .b = 0 },
         .{ .r = 0, .g = 170, .b = 0 },    .{ .r = 170, .g = 85, .b = 0 },
@@ -1950,25 +1954,25 @@ const fit_oracle = struct {
     }
 };
 
-test "fit picks the palette entry and the slot anstyle-lossy picks, on the corpus" {
+test "fit picks the palette entry and the slot an exhaustive search picks, on the corpus" {
     const Check = struct {
         fn f(_: void, c: Rgb) anyerror!void {
             const color: Color = .fromRgb(c);
-            try std.testing.expectEqual(fit_oracle.lossyXterm(c), color.fit(.palette, null).index());
-            try std.testing.expectEqual(fit_oracle.lossyAnsi(c, &Color.xterm_slots), color.fit(.ansi, null).index());
-            try std.testing.expectEqual(fit_oracle.lossyAnsi(c, &fit_oracle.vga), color.fit(.ansi, &fit_oracle.vga).index());
-            try std.testing.expectEqual(fit_oracle.lossyAnsi(c, &fit_oracle.mocha), color.fit(.ansi, &fit_oracle.mocha).index());
+            try std.testing.expectEqual(fit_oracle.nearestXterm(c), color.fit(.palette, null).index());
+            try std.testing.expectEqual(fit_oracle.nearestAnsi(c, &Color.xterm_slots), color.fit(.ansi, null).index());
+            try std.testing.expectEqual(fit_oracle.nearestAnsi(c, &fit_oracle.vga), color.fit(.ansi, &fit_oracle.vga).index());
+            try std.testing.expectEqual(fit_oracle.nearestAnsi(c, &fit_oracle.mocha), color.fit(.ansi, &fit_oracle.mocha).index());
         }
     };
     try fit_oracle.each(Check.f, {});
 
-    // The palette above the slots onto the slots: anstyle-lossy's
-    // `xterm_to_ansi`, the entry's colour matched like any other.
+    // The palette above the slots onto the slots, the entry's colour matched
+    // like any other.
     for (16..256) |i| {
         const entry: Color = .palette(@intCast(i));
         const rgb = fit_oracle.xtermColor(@intCast(i));
-        try std.testing.expectEqual(fit_oracle.lossyAnsi(rgb, &Color.xterm_slots), entry.fit(.ansi, null).index());
-        try std.testing.expectEqual(fit_oracle.lossyAnsi(rgb, &fit_oracle.vga), entry.fit(.ansi, &fit_oracle.vga).index());
+        try std.testing.expectEqual(fit_oracle.nearestAnsi(rgb, &Color.xterm_slots), entry.fit(.ansi, null).index());
+        try std.testing.expectEqual(fit_oracle.nearestAnsi(rgb, &fit_oracle.vga), entry.fit(.ansi, &fit_oracle.vga).index());
         // And each entry is the nearest entry to its own colour.
         try std.testing.expectEqual(@as(u8, @intCast(i)), Color.fromRgb(rgb).fit(.palette, null).index());
     }
@@ -1977,9 +1981,9 @@ test "fit picks the palette entry and the slot anstyle-lossy picks, on the corpu
 test "fit is never farther than either entry termenv weighs, on the corpus" {
     const Check = struct {
         fn f(_: void, c: Rgb) anyerror!void {
-            const ours = fit_oracle.lossyDistance(c, fit_oracle.xtermColor(Color.fromRgb(c).fit(.palette, null).index()));
+            const ours = fit_oracle.redmean(c, fit_oracle.xtermColor(Color.fromRgb(c).fit(.palette, null).index()));
             for (fit_oracle.termenvCandidates(c)) |theirs| {
-                try std.testing.expect(ours <= fit_oracle.lossyDistance(c, fit_oracle.xtermColor(theirs)));
+                try std.testing.expect(ours <= fit_oracle.redmean(c, fit_oracle.xtermColor(theirs)));
             }
         }
     };
@@ -1992,6 +1996,7 @@ test "fit writes each colour in the form the profile shows" {
     try std.testing.expectEqual(Color.palette(208), orange.fit(.palette, null));
     try std.testing.expectEqual(Color.palette(244), Color.rgb(128, 128, 128).fit(.palette, null));
     try std.testing.expectEqual(Color.ansi(.blue), Color.rgb(0, 0, 0x80).fit(.ansi, null));
+    try std.testing.expectEqual(Color.ansi(.bright_black), Color.rgb(50, 90, 50).fit(.ansi, null));
     try std.testing.expectEqual(Color.default, orange.fit(.none, null));
 
     // A palette index below 16 names a slot and takes its short code; one
