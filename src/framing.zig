@@ -21,10 +21,18 @@ const seq = @import("seq.zig");
 
 /// One control sequence, `CSI [marker] parameters [intermediates] final`,
 /// framed.
+///
+/// A C0 control may stand anywhere inside one: a terminal executes it and
+/// goes on reading the sequence, and ignores a `DEL`. `CAN`, `SUB` and `ESC`
+/// are the ones that abandon it. Such a control stays in the slice it stands
+/// in, `param` reads past it, and `controls` gives those to execute.
 pub const Csi = struct {
     /// The private marker, `<`, `=`, `>` or `?`, written straight after the
     /// `CSI`; zero for none.
     marker: u8,
+    /// Everything between the `CSI` and the final byte, or the byte that
+    /// abandoned the sequence. Borrowed.
+    body: []const u8,
     /// The parameter bytes: digits, `;` between parameters and `:` between
     /// the sub-parameters of one. Borrowed.
     params: []const u8,
@@ -33,10 +41,11 @@ pub const Csi = struct {
     intermediates: []const u8,
     /// The final byte, 0x40 to 0x7e, which says what the sequence is.
     ///
-    /// Zero for a sequence abandoned by a byte that cannot stand in one,
-    /// which is how a terminal interrupted part way through a sequence goes
-    /// on to the next thing: the sequence ends in front of that byte, and the
-    /// byte is read again as whatever it begins.
+    /// Zero for a sequence abandoned by a byte that cannot stand in one --
+    /// `ESC`, `CAN`, `SUB`, a byte past ASCII, a parameter byte after an
+    /// intermediate -- which is how a terminal interrupted part way through a
+    /// sequence goes on to the next thing: the sequence ends in front of that
+    /// byte, and the byte is read again as whatever it begins.
     final: u8,
     /// How many bytes the sequence took, from the `ESC` through the final
     /// byte, or up to the byte that abandoned it.
@@ -53,13 +62,51 @@ pub const Csi = struct {
         var at: usize = 0;
         while (fields.next()) |field| : (at += 1) {
             if (at != index) continue;
-            const head = std.mem.sliceTo(field, ':');
-            const scanned = seq.scanInt(u32, head) orelse return null;
-            return if (scanned.len == head.len) scanned.value else null;
+            var value: ?u32 = null;
+            for (std.mem.sliceTo(field, ':')) |b| {
+                if (standsInside(b)) continue;
+                if (b < '0' or b > '9') return null;
+                const scaled = aegis.int.Checked(u32).init(value orelse 0).mul(10) catch return null;
+                value = (scaled.add(@as(u32, b - '0')) catch return null).raw();
+            }
+            return value;
         }
         return null;
     }
+
+    /// The C0 controls inside the sequence, in order: what a terminal
+    /// executes before it acts on the sequence itself.
+    pub fn controls(c: Csi) Controls {
+        return .{ .rest = c.body };
+    }
+
+    /// The C0 controls of one sequence, one at a time.
+    pub const Controls = struct {
+        /// The part of the sequence not yet read.
+        rest: []const u8,
+
+        /// The next control, or null when there are none left.
+        pub fn next(it: *Controls) ?u8 {
+            while (it.rest.len != 0) {
+                const b = it.rest[0];
+                it.rest = it.rest[1..];
+                if (b < 0x20) return b;
+            }
+            return null;
+        }
+    };
 };
+
+/// Whether `b` inside a control sequence or a short escape leaves it open: a
+/// C0 control, which a terminal executes where it stands, or `DEL`, which it
+/// ignores. `ESC`, `CAN` and `SUB` do not.
+pub fn standsInside(b: u8) bool {
+    return switch (b) {
+        seq.can, seq.sub, seq.esc => false,
+        0x7f => true,
+        else => b < 0x20,
+    };
+}
 
 /// Frames the control sequence at the front of `bytes`.
 ///
@@ -69,20 +116,22 @@ pub const Csi = struct {
 pub fn parseCsi(bytes: []const u8) ?Csi {
     if (bytes.len < 2 or bytes[0] != seq.esc or bytes[1] != '[') return null;
     var i: usize = 2;
+    while (i < bytes.len and standsInside(bytes[i])) : (i += 1) {}
     var marker: u8 = 0;
     if (i < bytes.len and bytes[i] >= '<' and bytes[i] <= '?') {
         marker = bytes[i];
         i += 1;
     }
     const params_start = i;
-    while (i < bytes.len and bytes[i] >= 0x30 and bytes[i] <= 0x3f) : (i += 1) {}
+    while (i < bytes.len and ((bytes[i] >= 0x30 and bytes[i] <= 0x3f) or standsInside(bytes[i]))) : (i += 1) {}
     const params_end = i;
-    while (i < bytes.len and bytes[i] >= 0x20 and bytes[i] <= 0x2f) : (i += 1) {}
+    while (i < bytes.len and ((bytes[i] >= 0x20 and bytes[i] <= 0x2f) or standsInside(bytes[i]))) : (i += 1) {}
     if (i >= bytes.len) return null;
     const final = bytes[i];
     const whole = final >= 0x40 and final <= 0x7e;
     return .{
         .marker = marker,
+        .body = bytes[2..i],
         .params = bytes[params_start..params_end],
         .intermediates = bytes[params_end..i],
         .final = if (whole) final else 0,
@@ -180,6 +229,27 @@ test "a byte that cannot end a control sequence abandons it in front of that byt
     try testing.expectEqualStrings("12", c.params);
 }
 
+test "a C0 control inside a control sequence leaves it open, and is there to execute" {
+    const c = parseCsi("\x1b[\r?3\n1;\x7f4\t m").?;
+    try testing.expectEqual(@as(u8, '?'), c.marker);
+    try testing.expectEqual(@as(u8, 'm'), c.final);
+    try testing.expectEqual(@as(usize, 13), c.len.raw());
+    try testing.expectEqual(@as(?u32, 31), c.param(0));
+    try testing.expectEqual(@as(?u32, 4), c.param(1));
+    try testing.expectEqualStrings(" ", c.intermediates);
+    var controls = c.controls();
+    for ("\r\n\t") |control| try testing.expectEqual(@as(?u8, control), controls.next());
+    try testing.expectEqual(@as(?u8, null), controls.next());
+
+    // It does not end one either.
+    try testing.expect(parseCsi("\x1b[3\n") == null);
+    for ([_]u8{ seq.can, seq.sub, seq.esc, 0x80 }) |b| {
+        const cut = parseCsi(&.{ seq.esc, '[', '3', b, 'm' }).?;
+        try testing.expectEqual(@as(u8, 0), cut.final);
+        try testing.expectEqual(@as(usize, 3), cut.len.raw());
+    }
+}
+
 test "a parameter is its field up to any sub-parameter, and missing or empty is null" {
     const c = parseCsi("\x1b[12;;4:3;x9;99999999999H").?;
     try testing.expectEqual(@as(?u32, 12), c.param(0));
@@ -228,7 +298,7 @@ test "a control string not all here yet is not framed" {
 
 test "fuzz framing a control sequence: what it frames lies inside the bytes, and frames again the same" {
     const fuzz = @import("shakedown");
-    const examples = [_][]const u8{ "\x1b[?62;4;22c", "\x1b[2 q", "\x1b[12;40R", "\x1b[<0;10;5M", "\x1b[" };
+    const examples = [_][]const u8{ "\x1b[?62;4;22c", "\x1b[2 q", "\x1b[12;40R", "\x1b[<0;10;5M", "\x1b[3\n1m", "\x1b[" };
     const property = struct {
         fn inside(bytes: []const u8, part: []const u8) bool {
             if (part.len == 0) return true;
@@ -239,7 +309,8 @@ test "fuzz framing a control sequence: what it frames lies inside the bytes, and
             const csi = parseCsi(bytes) orelse return;
             const len = csi.len.raw();
             try std.testing.expect(len >= 2 and len <= bytes.len);
-            try std.testing.expect(inside(bytes[0..len], csi.params));
+            try std.testing.expect(inside(bytes[0..len], csi.body));
+            try std.testing.expect(inside(csi.body, csi.params));
             try std.testing.expect(inside(bytes[0..len], csi.intermediates));
             // An abandoned sequence ends in front of the byte that abandoned it, so alone it is not yet whole.
             if (csi.final == 0) return;

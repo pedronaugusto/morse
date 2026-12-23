@@ -9,7 +9,9 @@
 //! lone byte that is not UTF-8. A UTF-8 terminal reads neither form of C1
 //! as the start of a sequence, so what follows one is text here too. The C0
 //! controls stay: a newline, a tab and a carriage return are part of what
-//! was printed, and `printable` removes them when they are not wanted.
+//! was printed, and `printable` removes them when they are not wanted. That
+//! holds for one inside a control sequence or a short escape too, which a
+//! terminal executes before it goes on with the sequence.
 //!
 //! Output arrives in reads, and a sequence can be cut anywhere: `Stripper`
 //! keeps where it is inside one between calls, so an image of a megabyte
@@ -97,7 +99,7 @@ pub const Stripper = struct {
         while (i < bytes.len) {
             switch (s.state) {
                 .text => i = try s.text(w, bytes, i),
-                .escape => i = s.introduced(bytes, i),
+                .escape => i = try s.introduced(w, bytes, i),
                 .csi_parameter => switch (bytes[i]) {
                     0x30...0x3f => i += 1,
                     0x20...0x2f => {
@@ -108,8 +110,7 @@ pub const Stripper = struct {
                         s.state = .text;
                         i += 1;
                     },
-                    // Abandoned: the byte is read again as what it begins.
-                    else => s.state = .text,
+                    else => i = try s.interrupted(w, bytes, i),
                 },
                 .csi_intermediate => switch (bytes[i]) {
                     0x20...0x2f => i += 1,
@@ -117,7 +118,7 @@ pub const Stripper = struct {
                         s.state = .text;
                         i += 1;
                     },
-                    else => s.state = .text,
+                    else => i = try s.interrupted(w, bytes, i),
                 },
                 .string => {
                     i += std.mem.findAny(u8, bytes[i..], &.{ seq.bel, seq.esc, seq.can, seq.sub }) orelse return;
@@ -151,10 +152,24 @@ pub const Stripper = struct {
                         s.state = .text;
                         i += 1;
                     },
-                    else => s.state = .text,
+                    else => i = try s.interrupted(w, bytes, i),
                 },
             }
         }
+    }
+
+    /// `bytes[i]` inside a sequence and no part of it: a C0 control is
+    /// written, a `DEL` left out, and the sequence goes on past either.
+    /// Anything else abandons the sequence and is read again as what it
+    /// begins. Returns where reading goes on.
+    fn interrupted(s: *Stripper, w: *Writer, bytes: []const u8, i: usize) Writer.Error!usize {
+        const b = bytes[i];
+        if (!framing.standsInside(b)) {
+            s.state = .text;
+            return i;
+        }
+        if (b != 0x7f) try w.writeByte(b);
+        return i + 1;
     }
 
     fn assertValid(s: *const Stripper) void {
@@ -192,6 +207,8 @@ pub const Stripper = struct {
                 const rest = bytes[i..];
                 if (rest.len >= 2) switch (rest[1]) {
                     '[' => if (framing.parseCsi(rest)) |c| {
+                        var controls = c.controls();
+                        while (controls.next()) |control| try w.writeByte(control);
                         i += rest[0..c.len.raw()].len;
                         continue;
                     },
@@ -230,7 +247,7 @@ pub const Stripper = struct {
     }
 
     /// Reads the byte after an `ESC`: what it introduces, from `bytes[i]`.
-    fn introduced(s: *Stripper, bytes: []const u8, i: usize) usize {
+    fn introduced(s: *Stripper, w: *Writer, bytes: []const u8, i: usize) Writer.Error!usize {
         const b = bytes[i];
         if (b == '[') {
             s.state = .csi_parameter;
@@ -242,9 +259,7 @@ pub const Stripper = struct {
             // A two-byte escape: `ESC 7`, `ESC c`, `ESC =`, `ESC O`.
             s.state = .text;
         } else {
-            // An `ESC` that introduces nothing; the byte is read again.
-            s.state = .text;
-            return i;
+            return s.interrupted(w, bytes, i);
         }
         return i + 1;
     }
@@ -372,8 +387,16 @@ test "short escapes go, and an escape introducing nothing goes alone" {
     try expectStrip("text", "\x1b(Btext");
     try expectStrip("x", "\x1b=\x1b>\x1bcx");
     try expectStrip("A", "\x1bOA");
-    // An ESC before a control: the ESC goes, the newline stays.
-    try expectStrip("a\nb", "a\x1b\nb");
+    try expectStrip("ab", "a\x1b\x1b7b");
+    try expectStrip("a\u{e9}", "a\x1b\u{e9}");
+}
+
+test "a C0 control inside a sequence stays, and the sequence goes whole" {
+    try expectStrip("\nred", "\x1b[3\n1mred");
+    try expectStrip("\r\n\tx", "\x1b[\r?25\n;1\t hx");
+    try expectStrip("red", "\x1b[3\x7f1mred");
+    try expectStrip("\nx", "\x1b(\nBx");
+    try expectStrip("a\nb", "a\x1b\n7b");
 }
 
 test "the C0 controls stay and the C1 controls go, in both spellings" {
@@ -387,7 +410,9 @@ test "the C0 controls stay and the C1 controls go, in both spellings" {
 }
 
 test "an abandoned sequence ends in front of the byte that abandoned it" {
-    try expectStrip("\nx", "\x1b[12\nx");
+    try expectStrip("\x18x", "\x1b[12\x18x");
+    try expectStrip("\x1ax", "\x1b(\x1ax");
+    try expectStrip("\u{e9}x", "\x1b[12\u{e9}x");
     try expectStrip("x", "\x1b]0;tit\x1b[1mx");
     try expectStrip("\x18shown", "\x1b]0;tit\x18shown");
     try expectStrip("\x1ashown", "\x1bPq#0\x1ashown\x1b_G;\x1b\\");
@@ -479,6 +504,7 @@ test "fuzz Stripper" {
         "\x1b]8;;u\x1b\\t\x1b]8;;\x1b\\",
         "\u{9b}\xc2\x9b\x9b\xe2\x82",
         "\x1b]0;t\x18a\x1bPq\x1ab",
+        "\x1b[3\n1mr\x1b\t(\x7fB",
     };
     const property = struct {
         // Every place the input can be split, which is what "any split" says.

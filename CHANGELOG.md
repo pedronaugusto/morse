@@ -8,6 +8,9 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Breaking
 
+- **A `Csi` may hold C0 controls**, where a terminal goes on with a sequence past one: they stay in `params` and
+  `intermediates`, `param` reads past them, `controls` gives them in order, and `body` is all of what the sequence
+  carries. `parseCsi` returns null for a sequence that has not ended behind one, where it called the sequence abandoned.
 - **The Windows console names are in `morse.console`**, without the prefix the namespace says: `ConsoleKeyRecord` is
   `console.KeyRecord`, `ConsoleMouseRecord` `console.MouseRecord`, `ConsoleSizeRecord` `console.SizeRecord`,
   `ConsoleRecord` `console.Record`, `ConsoleEvent` `console.Event`, `ConsoleEvents` `console.Events`, `ConsoleDecoder`
@@ -36,6 +39,8 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 ### Fixed
 
 - The documentation comments of `ByteCount` and `Csi` sit on the names they describe.
+- A C0 control inside a control sequence or a short escape no longer cuts it: `strip` and `Stripper` keep the control
+  and take the whole sequence out, and `parseCsi` frames it to its final byte.
 - `CAN` and `SUB` cancel a control string, as a terminal reads them: `parseControlString` ends it in front of them,
   not terminated, `strip` and `Stripper` keep the text after them, `KeyParser` reads them and what follows as keys, and
   no reply parser reads a string that holds one.
