@@ -1844,6 +1844,9 @@ const Difference = enum {
     /// keys are in legacy mode; ghostty has no entry for them and writes
     /// nothing.
     keypad_equal_separator,
+    /// A keypad key outside application mode is the key it stands for, with
+    /// its modifiers; ghostty writes the character alone and drops them.
+    keypad_modifiers,
 };
 
 fn difference(case: KeyCase, enc: morse.KeyEncoding, ours: []const u8, theirs: []const u8) ?Difference {
@@ -1872,6 +1875,10 @@ fn difference(case: KeyCase, enc: morse.KeyEncoding, ours: []const u8, theirs: [
     _ = ours;
     switch (case.key) {
         .kp_equal, .kp_separator => if (theirs.len == 0) return .keypad_equal_separator,
+        .kp_0, .kp_1, .kp_2, .kp_3, .kp_4, .kp_5, .kp_6, .kp_7, .kp_8, .kp_9, .kp_decimal, .kp_divide, .kp_multiply, .kp_subtract, .kp_add, .kp_enter => {
+            const m = case.mods;
+            if (!enc.keypad_application and (m.shift or m.ctrl or m.alt or m.super)) return .keypad_modifiers;
+        },
         .char => if (case.mods.ctrl and case.mods.super) return .super_in_fixterms,
         else => {},
     }
@@ -2074,6 +2081,6 @@ test "strip leaves what the emulator prints" {
 //=========================================================================
 
 test "how many claims this file made" {
-    try std.testing.expectEqual(@as(usize, 3840), checks);
+    try std.testing.expectEqual(@as(usize, 3841), checks);
     std.log.info("conformance: {d} assertions against the emulator\n", .{checks});
 }

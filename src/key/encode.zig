@@ -77,6 +77,10 @@ pub const KeyEncoding = struct {
 /// the media keys, the locks, print screen, pause and F26 upward. Alt is
 /// always an `ESC` in front of the key; the eighth-bit form is not written.
 ///
+/// A keypad digit, operator or enter outside application mode is the
+/// character, or the enter, it stands for, with whatever modifiers it is
+/// held with; under `KeyEncoding.kitty` the flags decide.
+///
 /// The text the event carries is what the key typed and is written as it
 /// stands. A `.char` key with no text and no modifier types its own
 /// codepoint; with shift and no text it types `shifted`, or the capital of
@@ -473,23 +477,28 @@ fn held(mods: Modifiers) Modifiers {
 fn legacy(w: anytype, ev: KeyEvent, enc: KeyEncoding) !void {
     if (ev.kind == .release) return;
     const mods = held(ev.mods);
-    switch (ev.key) {
+    // Only application mode tells the keypad from the rest of the keyboard.
+    const key: Key = if (enc.keypad_application) ev.key else switch (ev.key) {
+        .kp_separator => .{ .char = ',' },
+        else => keypadAsNormal(ev.key),
+    };
+    switch (key) {
         .char => |cp| return legacyChar(w, ev, cp, mods, enc),
         else => {},
     }
 
     const param: u16 = @as(u16, mods.bits()) + 1;
     const any = mods.any();
-    switch (ev.key) {
+    switch (key) {
         .up, .down, .right, .left, .home, .end, .kp_begin, .kp_up, .kp_down, .kp_right, .kp_left, .kp_home, .kp_end => {
-            const final = cursorFinal(switch (ev.key) {
+            const final = cursorFinal(switch (key) {
                 .kp_up => .up,
                 .kp_down => .down,
                 .kp_right => .right,
                 .kp_left => .left,
                 .kp_home => .home,
                 .kp_end => .end,
-                else => ev.key,
+                else => key,
             });
             if (any) return csiOne(w, param, final);
             if (enc.cursor_keys_application) return ss3(w, final);
@@ -516,17 +525,17 @@ fn legacy(w: anytype, ev: KeyEvent, enc: KeyEncoding) !void {
             },
         },
         .kp_0, .kp_1, .kp_2, .kp_3, .kp_4, .kp_5, .kp_6, .kp_7, .kp_8, .kp_9 => {
-            const digit: u8 = @intCast(@backingInt(std.meta.activeTag(ev.key)) - @backingInt(std.meta.Tag(Key).kp_0));
-            return keypad(w, enc, param, any, 'p' + digit, '0' + digit);
+            const digit: u8 = @intCast(@backingInt(std.meta.activeTag(key)) - @backingInt(std.meta.Tag(Key).kp_0));
+            return keypad(w, param, any, 'p' + digit);
         },
-        .kp_decimal => return keypad(w, enc, param, any, 'n', '.'),
-        .kp_divide => return keypad(w, enc, param, any, 'o', '/'),
-        .kp_multiply => return keypad(w, enc, param, any, 'j', '*'),
-        .kp_subtract => return keypad(w, enc, param, any, 'm', '-'),
-        .kp_add => return keypad(w, enc, param, any, 'k', '+'),
-        .kp_enter => return keypad(w, enc, param, any, 'M', '\r'),
-        .kp_equal => return keypad(w, enc, param, any, 'X', '='),
-        .kp_separator => return keypad(w, enc, param, any, 'l', ','),
+        .kp_decimal => return keypad(w, param, any, 'n'),
+        .kp_divide => return keypad(w, param, any, 'o'),
+        .kp_multiply => return keypad(w, param, any, 'j'),
+        .kp_subtract => return keypad(w, param, any, 'm'),
+        .kp_add => return keypad(w, param, any, 'k'),
+        .kp_enter => return keypad(w, param, any, 'M'),
+        .kp_equal => return keypad(w, param, any, 'X'),
+        .kp_separator => return keypad(w, param, any, 'l'),
         .enter => {
             if (!any) return w.writeByte('\r');
             if (mods.bits() == (Modifiers{ .alt = true }).bits() and !enc.modify_other_keys) return w.writeAll("\x1b\r");
@@ -621,10 +630,9 @@ fn modifyOther(w: anytype, param: u16, code: u21) !void {
     try w.writeByte('~');
 }
 
-/// A keypad key that types `normal`, or sends `SS3 final` in application
-/// mode -- with the modifier parameter in between when one is held.
-fn keypad(w: anytype, enc: KeyEncoding, param: u16, any: bool, final: u8, normal: u8) !void {
-    if (!enc.keypad_application) return w.writeByte(normal);
+/// A keypad key in application mode, `SS3 final`, with the modifier
+/// parameter in between when one is held.
+fn keypad(w: anytype, param: u16, any: bool, final: u8) !void {
     try w.writeAll(&.{ seq.esc, 'O' });
     if (any) try seq.writeInt(w, param);
     try w.writeByte(final);
@@ -907,6 +915,23 @@ test "legacy keypad keys type their characters unless the keypad is in applicati
     try expectKey("\x1bO5k", .{ .key = .kp_add, .mods = ctrl_held }, .{ .keypad_application = true });
     try expectKey("\x1bOM", .{ .key = .kp_enter }, .{ .keypad_application = true });
     try expectKey("\x1b[A", .{ .key = .kp_up }, .{});
+}
+
+test "a keypad key outside application mode is written as the key it stands for, modifiers and all" {
+    try expectKey("\x1b7", .{ .key = .kp_7, .mods = alt_held }, .{});
+    try expectKey("\x1f", .{ .key = .kp_7, .mods = ctrl_held }, .{});
+    try expectKey("7", .{ .key = .kp_7, .mods = shift_held }, .{});
+    try expectKey("\x1b[43;5u", .{ .key = .kp_add, .mods = ctrl_held }, .{});
+    try expectKey("\x1b\r", .{ .key = .kp_enter, .mods = alt_held }, .{});
+    try expectKey("\x1b[27;5;13~", .{ .key = .kp_enter, .mods = ctrl_held }, .{});
+    try expectKey("\x1b[27;5;55~", .{ .key = .kp_7, .mods = ctrl_held }, .{ .modify_other_keys = true });
+    try expectKey("\x1b,", .{ .key = .kp_separator, .mods = alt_held }, .{});
+    try expectKey("\x1b[1;5A", .{ .key = .kp_up, .mods = ctrl_held }, .{});
+    // Text the event carries is what the key typed on its layout.
+    var decimal: KeyEvent = .{ .key = .kp_decimal };
+    decimal.text_buffer[0] = ',';
+    decimal.text_len = 1;
+    try expectKey(",", decimal, .{});
 }
 
 test "legacy enter, tab, escape and backspace" {

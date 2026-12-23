@@ -69,6 +69,8 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   Windows console records too, as in the SGR report, where they called every such move a release.
 - `encodeKey` writes shift and a letter as its capital under the kitty flags that keep the legacy form, when the event
   carries neither text nor a shifted form.
+- `encodeKey` keeps the modifiers held with a keypad key outside application mode, writing the key it stands for:
+  alt and keypad 7 is `ESC 7`, control and keypad enter is control and enter.
 - A C0 control inside a control sequence or a short escape no longer cuts it: `strip` and `Stripper` keep the control
   and take the whole sequence out, and `parseCsi` frames it to its final byte.
 - `CAN` and `SUB` cancel a control string, as a terminal reads them: `parseControlString` ends it in front of them,
