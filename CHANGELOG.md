@@ -59,6 +59,8 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - `CSI > 100 SP q`, the answer that no extra cursors are set, arrives as `Reply.extra_cursors` with none in it, where
   it was a terminal supporting nothing but that question; `probeMatches` and `probeAnswered` no longer take it for
   the answer to the probe's.
+- `graphics.parse` reads past a key it does not name whatever its value, a letter or a negative number included, where
+  a response holding `z=-1` or `t=d` was no response.
 - A C0 control inside a control sequence or a short escape no longer cuts it: `strip` and `Stripper` keep the control
   and take the whole sequence out, and `parseCsi` frames it to its final byte.
 - `CAN` and `SUB` cancel a control string, as a terminal reads them: `parseControlString` ends it in front of them,

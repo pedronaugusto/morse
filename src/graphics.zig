@@ -1031,7 +1031,8 @@ pub const Response = struct {
 /// apart from a key; this reads it for both.
 ///
 /// Keys other than `i`, `I` and `p` are read past rather than refused, since
-/// the protocol adds them; a key repeated within one response is refused,
+/// the protocol adds them, whatever their value: a letter, a negative number
+/// or one past 32 bits. A key repeated within one response is refused,
 /// because there is no sensible rule for which of two values wins. A response
 /// with no keys at all is valid, and so is an empty message. Returns null for
 /// anything else. `bytes` must be exactly the sequence, with nothing before
@@ -1053,13 +1054,15 @@ pub inline fn parse(bytes: []const u8) ?Response {
 
         if (rest.len == 0 or rest[0] != '=') return null;
         rest = rest[1..];
-        const value = seq.scanInt(u32, rest) orelse return null;
-        rest = rest[value.len..];
+        const len = std.mem.findAny(u8, rest, ",;") orelse return null;
+        if (len == 0) return null;
+        const value = rest[0..len];
+        rest = rest[len..];
 
         switch (key) {
-            'i' => response.id = ImageId.fromRaw(value.value),
-            'I' => response.number = ImageNumber.fromRaw(value.value),
-            'p' => response.placement = PlacementId.fromRaw(value.value),
+            'i' => response.id = ImageId.fromRaw(readNumber(value) orelse return null),
+            'I' => response.number = ImageNumber.fromRaw(readNumber(value) orelse return null),
+            'p' => response.placement = PlacementId.fromRaw(readNumber(value) orelse return null),
             else => {},
         }
 
@@ -1074,6 +1077,12 @@ pub inline fn parse(bytes: []const u8) ?Response {
     if (rest.len == 0 or rest[0] != ';') return null;
     response.message = seq.stripStringTerminator(rest[1..]) orelse return null;
     return response;
+}
+
+/// The number `value` spells, all of it digits, or null.
+fn readNumber(value: []const u8) ?u32 {
+    const scan = seq.scanInt(u32, value) orelse return null;
+    return if (scan.len == value.len) scan.value else null;
 }
 
 //=========================================================================
@@ -1213,10 +1222,7 @@ const Animation = union(enum) {
 /// The value of a key as a `u32`, zero when the command does not carry it,
 /// and null when it carries something that is not a whole number.
 fn keyInt(c: Command, name: u8) ?u32 {
-    const value = c.get(name) orelse return 0;
-    const scan = seq.scanInt(u32, value) orelse return null;
-    if (scan.len != value.len) return null;
-    return scan.value;
+    return readNumber(c.get(name) orelse return 0);
 }
 
 /// The same for a key the protocol lets go negative.
@@ -2414,6 +2420,16 @@ test "parse reads past keys it does not name" {
     try std.testing.expectEqual(@as(?ImageId, ImageId.fromRaw(31)), response.id);
     try std.testing.expectEqual(@as(?PlacementId, PlacementId.fromRaw(7)), response.placement);
     try std.testing.expectEqual(@as(?ImageNumber, null), response.number);
+
+    // The protocol's values are letters and negative numbers too.
+    for ([_][]const u8{ "z=-1", "t=d", "S=99999999999", "a=T,z=-1073741824" }) |keys| {
+        inline for ([_][]const u8{ "\x1b_Gi=31,{s};OK\x1b\\", "\x1b_G{s},i=31;OK\x1b\\" }) |shape| {
+            var buffer: [64]u8 = undefined;
+            const read = parse(try std.mem.print(&buffer, shape, .{keys})).?;
+            try std.testing.expectEqual(@as(?ImageId, ImageId.fromRaw(31)), read.id);
+            try std.testing.expect(read.ok());
+        }
+    }
 }
 
 test "parse reads a response with no keys and one with no message" {
@@ -2463,6 +2479,7 @@ test "parse returns null on anything it does not recognise" {
         "\x1b_Gi=1,,p=2;OK\x1b\\", // an empty key
         "\x1b_Gi=1,i=2;OK\x1b\\", // a duplicated key
         "\x1b_Gq=1,q=2;OK\x1b\\", // a duplicated key this package does not name
+        "\x1b_Gq=;OK\x1b\\", // no value for a key this package does not name
         "\x1b_Gi=4294967296;OK\x1b\\", // an id too large for its field
     };
     for (rejected) |bytes| {
