@@ -62,6 +62,8 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - `graphics.parse` reads past a key it does not name whatever its value, a letter or a negative number included, where
   a response holding `z=-1` or `t=d` was no response.
 - `parseTextSize` ignores a key it does not know whatever its number, where one past 255 lost the text.
+- A pointer that moves with no button held is `press` true and `motion` true in the X10 and rxvt reports and the
+  Windows console records too, as in the SGR report, where they called every such move a release.
 - A C0 control inside a control sequence or a short escape no longer cuts it: `strip` and `Stripper` keep the control
   and take the whole sequence out, and `parseCsi` frames it to its final byte.
 - `CAN` and `SUB` cancel a control string, as a terminal reads them: `parseControlString` ends it in front of them,

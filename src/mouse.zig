@@ -80,7 +80,9 @@ pub const MouseEvent = extern struct {
     x: u32,
     /// The row, or the pixel offset from the top edge when `pixels`.
     y: u32,
-    /// True for a press, false for a release. A wheel notch is a press.
+    /// True for a press, false for a release. A wheel notch is a press, and
+    /// so is a pointer that moved, whether or not a button is held: with none
+    /// held, `button` is `.none` and `motion` is true.
     press: bool,
     /// The pointer moved while this button was held, or while none was.
     motion: bool = false,
@@ -206,12 +208,12 @@ pub const x10_max = 255 - x10_bias;
 /// `KeyParser` frames them either way.
 ///
 /// Two things the encoding cannot say, both of which `parseMouse` can. A
-/// release names no button -- every release is `Button.none`, so a program
-/// cannot tell which button came up. And a coordinate above `x10_max` does
-/// not fit in a byte: terminals variously clamp it, wrap it, or send a byte
-/// below the bias, so a report from beyond column 223 is wrong rather than
-/// missing. Returns null for a field below the bias; everything else is
-/// reported as sent.
+/// release names no button -- every release is `Button.none` with `motion`
+/// false, so a program cannot tell which button came up. And a coordinate
+/// above `x10_max` does not fit in a byte: terminals variously clamp it, wrap
+/// it, or send a byte below the bias, so a report from beyond column 223 is
+/// wrong rather than missing. Returns null for a field below the bias;
+/// everything else is reported as sent.
 ///
 /// Returns null for anything that is not exactly this sequence, and never an
 /// error. `bytes` must be exactly the sequence. The returned event always has
@@ -234,8 +236,9 @@ pub fn parseMouseX10(bytes: []const u8) ?MouseEvent {
         .x = fields[1] - x10_bias,
         .y = fields[2] - x10_bias,
         // Button 3 is the release, and it is the only one this encoding has.
-        // A wheel notch is a press, as it is in the SGR form.
-        .press = button != .none,
+        // With the motion bit it is the pointer moving with no button held,
+        // which is a press, as it and a wheel notch are in the SGR form.
+        .press = button != .none or code & 32 != 0,
         .motion = code & 32 != 0,
         .shift = code & 4 != 0,
         .alt = code & 8 != 0,
@@ -290,8 +293,9 @@ pub fn parseMouseRxvt(bytes: []const u8) ?MouseEvent {
         .button = button,
         .x = x.value - x10_bias,
         .y = y.value - x10_bias,
-        // Button 3 is the release, exactly as in the X10 form.
-        .press = button != .none,
+        // Button 3 without the motion bit is the release, exactly as in the
+        // X10 form.
+        .press = button != .none or flags & 32 != 0,
         .motion = flags & 32 != 0,
         .shift = flags & 4 != 0,
         .alt = flags & 8 != 0,
@@ -699,6 +703,13 @@ test "parseMouseX10 reads every button the encoding can name" {
         try std.testing.expectEqual(case.button, ev.button);
         try std.testing.expectEqual(case.press, ev.press);
     }
+}
+
+test "a pointer moving with no button held is the same event in every encoding" {
+    const sgr = parseMouse("\x1b[<35;10;5M").?;
+    try std.testing.expect(sgr.press and sgr.motion and sgr.button == .none);
+    try std.testing.expectEqual(sgr, parseMouseX10("\x1b[M\x43\x2a\x25").?);
+    try std.testing.expectEqual(sgr, parseMouseRxvt("\x1b[67;42;37M").?);
 }
 
 test "parseMouseX10 reads the modifier and motion bits" {

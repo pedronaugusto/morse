@@ -692,7 +692,8 @@ fn mouseEvent(r: MouseRecord, previous_buttons: u16) MouseEvent {
     } else if (reported & MouseRecord.button_5 != 0) {
         ev.button = .button_9;
     }
-    ev.press = reported & buttons != 0;
+    // A pointer that moved with no button held is no release.
+    ev.press = ev.motion or reported & buttons != 0;
     return ev;
 }
 
@@ -903,7 +904,7 @@ test "a mouse record says when the pointer moved" {
     const hover = oneRecord(.{ .mouse = .{
         .event_flags = MouseRecord.moved,
     } }, false).?;
-    try std.testing.expect(hover.mouse.motion and !hover.mouse.press);
+    try std.testing.expect(hover.mouse.motion and hover.mouse.press);
     try std.testing.expectEqual(mouse.Button.none, hover.mouse.button);
 }
 
