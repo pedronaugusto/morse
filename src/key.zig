@@ -268,9 +268,16 @@ pub const KeyParser = struct {
         /// `BEL`, at the `ESC` that either opens its `ST` or begins the next
         /// sequence, or in front of the `CAN` or `SUB` that cancels it.
         string,
-        /// Anything else, which ends at its final byte, or in front of the
-        /// control or the byte past ASCII that abandons it.
-        sequence,
+        /// A `CSI`: it ends at its final byte, `@` to `~`. Like the two
+        /// below, it is abandoned in front of a byte that can neither stand
+        /// in it nor end it.
+        csi,
+        /// An `SS3`, which has digits and what lies up to `?` in front of the
+        /// same final bytes.
+        ss3,
+        /// A short escape, which has the bytes from space to `/` in front of
+        /// a final byte `0` to `~`.
+        escape,
     };
 
     // A caller sets `report_key_up` and `mouse_pixels`, and nothing else:
@@ -649,10 +656,14 @@ pub const Events = struct {
                             break :outer;
                         }
                     },
-                    .sequence => {
+                    .csi, .ss3, .escape => {
+                        // The first byte that may stand in one, and the
+                        // first that may end it.
+                        const first: u8 = if (kind == .ss3) 0x30 else 0x20;
+                        const final: u8 = if (kind == .escape) 0x30 else 0x40;
                         // Left where it is, as what it begins.
-                        if (b < 0x20 or b > 0x7e) break :outer;
-                        if (b >= 0x40) {
+                        if (b < first or b > 0x7e) break :outer;
+                        if (b >= final) {
                             p.start += 1;
                             p.dropped += 1;
                             break :outer;
@@ -696,15 +707,19 @@ pub const Events = struct {
 // Decoding one sequence off the front of a byte string.
 //=========================================================================
 
-/// Which terminator the tail of an over-long sequence is being skipped to.
+/// What an over-long sequence is, which says where the rest of it ends.
 ///
 /// Read off the two bytes that introduced it, which are still at the front of
-/// the buffer when the overflow is noticed.
+/// the buffer when the overflow is noticed. Nothing else fills one: a
+/// codepoint and `ESC` with a key are shorter than any buffer.
 fn overflowKind(bytes: []const u8) KeyParser.Skipping {
-    if (bytes.len < 2 or bytes[0] != seq.esc) return .sequence;
+    aegis.assert.invariant(bytes.len >= 2, "bytes.len >= 2");
+    aegis.assert.invariant(bytes[0] == seq.esc, "bytes[0] == seq.esc");
     return switch (bytes[1]) {
         ']', 'P', 'X', '^', '_' => .string,
-        else => .sequence,
+        '[' => .csi,
+        'O' => .ss3,
+        else => .escape,
     };
 }
 
@@ -2272,6 +2287,57 @@ test "an over-long sequence ends in front of the byte that abandons it" {
             try std.testing.expectEqual(len, events.next().?.overflow);
             try std.testing.expectEqual(key, events.next().?.key.key);
             try std.testing.expectEqual(@as(?Event, null), events.next());
+        }
+    }
+}
+
+test "a sequence too long for the buffer ends where one that fits does" {
+    const Shape = struct { head: []const u8, fill: u8, tail: []const u8 };
+    const shapes = [_]Shape{
+        .{ .head = "\x1b[", .fill = '1', .tail = "mA" },
+        .{ .head = "\x1b[ ", .fill = '1', .tail = " 1qA" },
+        .{ .head = "\x1b[", .fill = '1', .tail = "\x7fA" },
+        .{ .head = "\x1bO", .fill = '1', .tail = "PA" },
+        .{ .head = "\x1bO", .fill = '1', .tail = " A" },
+        .{ .head = "\x1bO", .fill = '1', .tail = "/A" },
+        .{ .head = "\x1b", .fill = ' ', .tail = "0A" },
+        .{ .head = "\x1b", .fill = '(', .tail = "?A" },
+        .{ .head = "\x1b(", .fill = ' ', .tail = "BA" },
+        .{ .head = "\x1b(", .fill = ' ', .tail = "\rA" },
+        .{ .head = "\x1b]", .fill = 'x', .tail = "\x1b\\A" },
+        .{ .head = "\x1b]", .fill = 'x', .tail = "\x07A" },
+        .{ .head = "\x1bP", .fill = 'x', .tail = "\x18A" },
+    };
+    for (shapes) |shape| {
+        // The buffer ends at each place near the end of the sequence.
+        for (KeyParser.min_buffer - 3..KeyParser.min_buffer + 4) |body| {
+            var input: [KeyParser.min_buffer + 16]u8 = @splat(shape.fill);
+            @memcpy(input[0..shape.head.len], shape.head);
+            @memcpy(input[body..][0..shape.tail.len], shape.tail);
+            const bytes = input[0 .. body + shape.tail.len];
+
+            var small_storage: [KeyParser.min_buffer]u8 = undefined;
+            var small: KeyParser = .init(&small_storage);
+            var small_events = small.feed(bytes);
+            var large_storage: [KeyParser.min_buffer * 2]u8 = undefined;
+            var large: KeyParser = .init(&large_storage);
+            var large_events = large.feed(bytes);
+
+            const whole = large_events.next().?.unhandled;
+            switch (small_events.next().?) {
+                .overflow => |n| try std.testing.expectEqual(whole.len, n),
+                .unhandled => |framed| try std.testing.expectEqualStrings(whole, framed),
+                else => return error.TestUnexpectedResult,
+            }
+            // What follows is the same, wherever a run of text was cut.
+            var want_buffer: [1024]u8 = undefined;
+            var want: std.Io.Writer = .fixed(&want_buffer);
+            while (large_events.next()) |event| try transcribeEvent(event, &want);
+            var got_buffer: [1024]u8 = undefined;
+            var got: std.Io.Writer = .fixed(&got_buffer);
+            while (small_events.next()) |event| try transcribeEvent(event, &got);
+            try std.testing.expect(want.buffered().len != 0);
+            try std.testing.expectEqualStrings(want.buffered(), got.buffered());
         }
     }
 }
