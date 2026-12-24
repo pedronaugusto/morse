@@ -2295,6 +2295,8 @@ test "an over-long sequence ends in front of the byte that abandons it" {
     }
 }
 
+// But for one of rxvt's: what is skipped is not known for the number of a key,
+// so a `$` behind it does not end it.
 test "a sequence too long for the buffer ends where one that fits does" {
     const Shape = struct { head: []const u8, fill: u8, tail: []const u8 };
     const shapes = [_]Shape{

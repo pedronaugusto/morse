@@ -2422,6 +2422,8 @@ test "applySgr reads the parameters parseCsi frames, past a control among them" 
         .{ .sequence = "\x1b[0\nm", .from = .{ .bold = true }, .want = .{} },
         .{ .sequence = "\x1b[0\x7fm", .from = .{ .bold = true }, .want = .{} },
         .{ .sequence = "\x1b[\r\nm", .from = .{ .bold = true }, .want = .{} },
+        // A field of nothing but a control is an empty one, a reset.
+        .{ .sequence = "\x1b[1;\n;3m", .want = .{ .italic = true } },
         .{ .sequence = "\x1b[8\x7fm", .want = .{ .hidden = true } },
         .{ .sequence = "\x1b[38;5\n;1m", .want = .{ .fg = .palette(1) } },
         .{ .sequence = "\x1b[48:\t2:1:2\r:3m", .want = .{ .bg = .rgb(1, 2, 3) } },

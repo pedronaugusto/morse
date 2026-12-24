@@ -22,9 +22,10 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   `console.KeyRecord`, `ConsoleMouseRecord` `console.MouseRecord`, `ConsoleSizeRecord` `console.SizeRecord`,
   `ConsoleRecord` `console.Record`, `ConsoleEvent` `console.Event`, `ConsoleEvents` `console.Events`, `ConsoleDecoder`
   `console.Decoder`, `ConsoleState` `console.State`, `ConsoleKey` `console.Key`, and `ControlKeyState`
-  `console.ControlKeyState`. Fields, signatures and what each does are the same.
+  `console.ControlKeyState`. Signatures are the same, and fields but for a new one, `console.State.composing_digits`;
+  what they read otherwise than before is under Fixed.
 - **The kitty graphics names are in `morse.graphics`**, without what the namespace says. Signatures, error sets and the
-  bytes are the same.
+  bytes are the same, and fields but for the two gaps below.
   - `parseGraphicsResponse` is `graphics.parse`, `transmitImage` `graphics.transmit`, `placeImage` `graphics.place`,
     `deleteImage` `graphics.delete`, `queryGraphics` `graphics.query`, `animateImage` `graphics.animate`,
     `composeFrames` `graphics.compose`, and `transmitFrame` `graphics.transmitFrame`.
@@ -60,7 +61,8 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   `Event.unhandled`: at `0` to `?` for the one, and in front of a byte below `0` for the other.
 - A control sequence with a parameter byte behind an intermediate, such as `CSI SP 1 m`, is ignored through its final
   byte, as a terminal ignores it, where the rest of it was text: `strip` and `Stripper` take all of it out, `parseCsi`
-  frames all of it with `Csi.final` zero, and `KeyParser` hands it back as one `Event.unhandled`.
+  frames all of it with `Csi.final` zero, and `KeyParser` hands it back as one `Event.unhandled`. Only `$` behind the
+  number of a key still ends a sequence for `KeyParser`, as rxvt sends it: `CSI 2 $` is shift and insert.
 - The documentation comments of `ByteCount` and `Csi` sit on the names they describe.
 - The documentation of `cursorSave`, `scrollRegion` and `itermImageMultipart` says what a terminal does: mode 1049
   saves the cursor over the one `cursorSave` saved, setting a region moves the cursor to the top-left of the screen, and
