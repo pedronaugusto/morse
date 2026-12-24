@@ -191,7 +191,7 @@ pub fn parseMouse(bytes: []const u8) ?MouseEvent {
 
 /// The byte an X10 mouse report biases its fields by, so that every byte of
 /// the report is printable and none of them is a control code.
-const x10_bias = 32;
+pub const x10_bias = 32;
 
 /// The most an X10 field can say once the bias is taken off: 255 - 32. The
 /// cap that made SGR necessary, and the reason a program on a terminal wider

@@ -68,6 +68,8 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - A sequence `KeyParser` reads that another one or a control cuts comes back as `Event.unhandled` up to that byte,
   where all of it after the `ESC` arrived as typed text; one too long for the buffer ends its `Event.overflow` there
   too, and the sequence that cut it is read.
+- `KeyParser` reads a control behind a bare `CSI M` as itself, where it took the bytes as a mouse report: a mouse button
+  is never one. `CSI M` pasted in front of the end of the paste no longer hides that the paste ended.
 - A UTF-8 lead byte `KeyParser` cannot finish with the bytes behind it is dropped at once: those bytes, a lone `ESC`
   among them, no longer wait for as many more as the codepoint would take. `strip` and `Stripper` take out a lone C1
   byte behind such a lead byte at the end of the output too.

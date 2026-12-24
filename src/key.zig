@@ -1039,12 +1039,15 @@ fn decodeCsi(bytes: []const u8, seen: usize, report_key_up: bool, console: *win3
     const final = bytes[i];
     if (final < 0x40 or final > 0x7e) return abandoned(bytes, i);
 
-    // `CSI M` with no parameters is an X10 mouse report, whose three
-    // coordinate bytes are arbitrary and are part of the sequence. Framing
-    // them here is what keeps a terminal left in mode 1000 without mode 1006
-    // from delivering three of them as three keypresses. Nothing else in the
-    // input stream has a length the final byte alone does not give.
+    // `CSI M` with no parameters is an X10 mouse report: a button byte and
+    // two coordinate bytes follow, and are part of the sequence. Framing them
+    // here is what keeps a terminal left in mode 1000 without mode 1006 from
+    // delivering them as three keypresses. Nothing else in the input stream
+    // has a length the final byte alone does not give. The button is biased
+    // past the controls in every terminal, so a control in its place is no
+    // report's: it begins whatever comes next, and is not held for two more.
     if (!private and final == 'M' and param_start == param_end and intermediate_end == param_end) {
+        if (i + 1 < bytes.len and bytes[i + 1] < mouse.x10_bias) return abandoned(bytes, i + 1);
         const report_len = i + 1 + x10_mouse_fields;
         if (bytes.len < report_len) return .incomplete;
         return ready(.{ .unhandled = bytes[0..report_len] }, report_len);
@@ -1342,11 +1345,13 @@ fn fillText(ev: *KeyEvent, params: Params) bool {
 //=========================================================================
 
 /// How many bytes follow `CSI M` in an X10 mouse report: a button and two
-/// coordinates, each biased by 32 so that none of them is a control code.
+/// coordinates.
 ///
 /// They are framed but not decoded here -- `parseMouseX10` reads them -- and
-/// framing them is not optional: they are arbitrary bytes, so a parser that
-/// stopped at the `M` would hand the next three to the key decoder.
+/// framing them is not optional: a parser that stopped at the `M` would hand
+/// the next three to the key decoder. A coordinate may be any byte, since a
+/// terminal past column 223 sends one that has wrapped or been cut off; the
+/// button never needs that room, so it is never below `mouse.x10_bias`.
 const x10_mouse_fields = 3;
 
 /// The most parameters a sequence may carry and still be one this parser
@@ -3096,6 +3101,8 @@ fn frameCsi(bytes: []const u8) ?usize {
     if (b < 0x40 or b > 0x7e) return i;
     // Bare CSI M has three arbitrary legacy mouse fields after its final.
     if (b == 'M' and !marked and !parameterised and i == intermediate_start) {
+        // The first is the button and 32: a control there is no report's.
+        if (i + 1 < bytes.len and bytes[i + 1] < 0x20) return i + 1;
         if (i + 1 + x10_mouse_fields > bytes.len) return null;
         return i + 1 + x10_mouse_fields;
     }
@@ -3163,6 +3170,8 @@ const framing_pieces = [_][]const u8{
     "\x1b[M\x20\x21\x21",
     "\x1b[M",
     "\x1b[M\x1b",
+    "\x1b[M\x20\x1b",
+    "\x1b[M\r",
     "\x1b[200~",
     "\x1b[?2026;1$y",
     "\x1b[4;2$y",
@@ -3352,6 +3361,32 @@ test "an X10 mouse report whose fields look like an escape is still one sequence
     // A coordinate byte may be any value at all, ESC included, and framing
     // by length is the only thing that gets this right.
     try expectUnhandled("\x1b[M\x20\x1b\x5b");
+}
+
+test "a control behind a bare CSI M is no button, and is read as itself" {
+    const cases = [_]struct { next: []const u8, want: Event }{
+        .{ .next = "\x1b[201~", .want = .paste_end },
+        .{ .next = "\x1b[A", .want = .{ .key = .{ .key = .up } } },
+        .{ .next = "\r", .want = .{ .key = .{ .key = .enter } } },
+    };
+    for (cases) |case| {
+        for ([_]bool{ false, true }) |split| {
+            var storage: [KeyParser.min_buffer]u8 = undefined;
+            var parser: KeyParser = .init(&storage);
+            var input: [16]u8 = undefined;
+            const bytes = try std.fmt.bufPrint(&input, "\x1b[M{s}", .{case.next});
+            var fed: usize = 0;
+            if (split) {
+                fed = 3;
+                var held = parser.feed(bytes[0..fed]);
+                try std.testing.expectEqual(@as(?Event, null), held.next());
+            }
+            var events = parser.feed(bytes[fed..]);
+            try std.testing.expectEqualStrings("\x1b[M", events.next().?.unhandled);
+            try std.testing.expectEqualDeep(case.want, events.next().?);
+            try std.testing.expectEqual(@as(?Event, null), events.next());
+        }
+    }
 }
 
 test "an X10 mouse report split across reads is held until it is whole" {
