@@ -31,6 +31,7 @@ const std = @import("std");
 const aegis = @import("aegis");
 const framing = @import("framing.zig");
 const seq = @import("seq.zig");
+const fuzz = @import("shakedown");
 
 const Writer = std.Io.Writer;
 
@@ -1418,24 +1419,26 @@ test "cost.diffStyle is the length diffStyle writes" {
         try std.testing.expectEqual(case.len, cost.diffStyle(case.from, case.to));
     }
 
-    // On random pairs, and from and to the default, which is `setStyle` and
-    // the way back.
-    var prng: std.Random.DefaultPrng = .init(0xc057);
-    const random = prng.random();
-    var buffer: [max_sequence]u8 = undefined;
-    for (0..20_000) |_| {
-        const from = randomStyle(random);
-        const to = randomStyle(random);
-        for ([_][2]Style{ .{ from, to }, .{ .{}, to }, .{ from, .{} }, .{ to, to } }) |pair| {
+    // On any pair, and from and to the default, which is `setStyle` and the
+    // way back.
+    const property = struct {
+        fn body(_: void, case: *fuzz.Case) !void {
+            var buffer: [max_sequence]u8 = undefined;
+            const from = anyStyle(case.source);
+            const to = anyStyle(case.source);
+            for ([_][2]Style{ .{ from, to }, .{ .{}, to }, .{ from, .{} }, .{ to, to } }) |pair| {
+                var w: Writer = .fixed(&buffer);
+                try diffStyle(&w, pair[0], pair[1]);
+                try std.testing.expectEqual(w.buffered().len, cost.diffStyle(pair[0], pair[1]));
+            }
             var w: Writer = .fixed(&buffer);
-            try diffStyle(&w, pair[0], pair[1]);
-            try std.testing.expectEqual(w.buffered().len, cost.diffStyle(pair[0], pair[1]));
+            try setStyle(&w, to);
+            try std.testing.expectEqual(w.buffered().len, cost.setStyle(to));
         }
-        var w: Writer = .fixed(&buffer);
-        try setStyle(&w, to);
-        try std.testing.expectEqual(w.buffered().len, cost.setStyle(to));
-    }
+    };
+    try fuzz.check(std.testing.allocator, {}, property.body, .{ .cases = style_cases });
 
+    var buffer: [max_sequence]u8 = undefined;
     var w: Writer = .fixed(&buffer);
     try resetStyle(&w);
     try std.testing.expectEqual(w.buffered().len, cost.resetStyle());
@@ -1929,8 +1932,8 @@ const fit_oracle = struct {
     };
 
     /// The corpus: a 16-step grid of the cube of all colours, every grey and
-    /// every pure ramp, each palette entry's own colour, and seeded random
-    /// colours. Calls `check` on each.
+    /// every pure ramp, each palette entry's own colour, and any colours a
+    /// property draws. Calls `check` on each.
     fn each(comptime check: anytype, context: anytype) !void {
         var r: u16 = 0;
         while (r < 256) : (r += 17) {
@@ -1948,9 +1951,13 @@ const fit_oracle = struct {
             try check(context, .{ .r = 0, .g = 0, .b = v });
         }
         for (16..256) |i| try check(context, xtermColor(@intCast(i)));
-        var prng: std.Random.DefaultPrng = .init(0x5eed_c0102);
-        const random = prng.random();
-        for (0..20_000) |_| try check(context, .{ .r = random.int(u8), .g = random.int(u8), .b = random.int(u8) });
+        const Context = @TypeOf(context);
+        const property = struct {
+            fn body(given: Context, case: *fuzz.Case) !void {
+                try check(given, .{ .r = fuzz.gen.int(case.source, u8), .g = fuzz.gen.int(case.source, u8), .b = fuzz.gen.int(case.source, u8) });
+            }
+        };
+        try fuzz.check(std.testing.allocator, context, property.body, .{ .cases = 10_000 });
     }
 };
 
@@ -2218,37 +2225,37 @@ const oracle = struct {
     }
 };
 
+/// How many pairs of styles a property over them is run on: enough that each
+/// field turns on, off and both against each other field.
+const style_cases = 10_000;
+
 /// A colour of any form, its channels drawn from the whole byte range.
-fn randomColor(random: std.Random) Color {
-    return switch (random.uintLessThan(u8, 4)) {
+fn anyColor(source: *fuzz.Source) Color {
+    return switch (fuzz.gen.intRange(source, u8, 0, 3)) {
         0 => .default,
-        1 => .ansi(@fromBackingInt(@intCast(random.uintLessThan(u8, 16)))),
-        2 => .palette(random.int(u8)),
-        else => .rgb(random.int(u8), random.int(u8), random.int(u8)),
+        1 => .ansi(fuzz.gen.enumValue(source, Ansi)),
+        2 => .palette(fuzz.gen.int(source, u8)),
+        else => .rgb(fuzz.gen.int(source, u8), fuzz.gen.int(source, u8), fuzz.gen.int(source, u8)),
     };
 }
 
 /// A style with every field drawn independently, so pairs of them turn
 /// things on, off, and both at once.
-fn randomStyle(random: std.Random) Style {
+fn anyStyle(source: *fuzz.Source) Style {
     return .{
-        .fg = randomColor(random),
-        .bg = randomColor(random),
-        .underline_color = randomColor(random),
-        .bold = random.boolean(),
-        .dim = random.boolean(),
-        .italic = random.boolean(),
-        .underline = @fromBackingInt(@intCast(random.uintLessThan(u8, 6))),
-        .blink = random.boolean(),
-        .reverse = random.boolean(),
-        .hidden = random.boolean(),
-        .strikethrough = random.boolean(),
-        .overline = random.boolean(),
-        .script = switch (random.uintLessThan(u8, 3)) {
-            0 => .none,
-            1 => .superscript,
-            else => .subscript,
-        },
+        .fg = anyColor(source),
+        .bg = anyColor(source),
+        .underline_color = anyColor(source),
+        .bold = fuzz.gen.boolean(source),
+        .dim = fuzz.gen.boolean(source),
+        .italic = fuzz.gen.boolean(source),
+        .underline = fuzz.gen.enumValue(source, Underline),
+        .blink = fuzz.gen.boolean(source),
+        .reverse = fuzz.gen.boolean(source),
+        .hidden = fuzz.gen.boolean(source),
+        .strikethrough = fuzz.gen.boolean(source),
+        .overline = fuzz.gen.boolean(source),
+        .script = fuzz.gen.enumValue(source, Script),
     };
 }
 
@@ -2292,17 +2299,18 @@ fn expectSameAsOracle(from: Style, to: Style) !void {
     try std.testing.expectEqual(actual.buffered().len, cost.diffStyle(from, to));
 }
 
-test "the counting encoder writes what the formatting one did, on random pairs" {
-    var prng: std.Random.DefaultPrng = .init(0x5e1ec7ed);
-    const random = prng.random();
-    for (0..20_000) |_| {
-        const from = randomStyle(random);
-        const to = randomStyle(random);
-        try expectSameAsOracle(from, to);
-        try expectSameAsOracle(.{}, to);
-        try expectSameAsOracle(from, .{});
-        try expectSameAsOracle(to, to);
-    }
+test "the counting encoder writes what the formatting one did, on any pair" {
+    const property = struct {
+        fn body(_: void, case: *fuzz.Case) !void {
+            const from = anyStyle(case.source);
+            const to = anyStyle(case.source);
+            try expectSameAsOracle(from, to);
+            try expectSameAsOracle(.{}, to);
+            try expectSameAsOracle(from, .{});
+            try expectSameAsOracle(to, to);
+        }
+    };
+    try fuzz.check(std.testing.allocator, {}, property.body, .{ .cases = style_cases });
 }
 
 test "the counting encoder spells every byte value on every side as the formatting one did" {
@@ -2353,16 +2361,17 @@ fn readBack(from: Style, to: Style) !Style {
     return got;
 }
 
-test "applySgr undoes what diffStyle writes, on random pairs of styles" {
-    var prng: std.Random.DefaultPrng = .init(0x5a5a);
-    const random = prng.random();
-    for (0..20_000) |_| {
-        const from = randomStyle(random);
-        const to = randomStyle(random);
-        try std.testing.expectEqual(asSpelled(to), asSpelled(try readBack(from, to)));
-        try std.testing.expectEqual(asSpelled(to), asSpelled(try readBack(.{}, to)));
-        try std.testing.expectEqual(Style{}, try readBack(to, .{}));
-    }
+test "applySgr reads back what diffStyle writes, on any pair of styles" {
+    const property = struct {
+        fn body(_: void, case: *fuzz.Case) !void {
+            const from = anyStyle(case.source);
+            const to = anyStyle(case.source);
+            try std.testing.expectEqual(asSpelled(to), asSpelled(try readBack(from, to)));
+            try std.testing.expectEqual(asSpelled(to), asSpelled(try readBack(.{}, to)));
+            try std.testing.expectEqual(Style{}, try readBack(to, .{}));
+        }
+    };
+    try fuzz.check(std.testing.allocator, {}, property.body, .{ .cases = style_cases });
 }
 
 test "applySgr reads every script and overline move back" {

@@ -989,20 +989,22 @@ test "fuzz parseMouseRxvt" {
 }
 
 test "toCellsAt is the cell toCells gives, for every whole-number cell size" {
-    var prng: std.Random.DefaultPrng = .init(0x7ce1);
-    const random = prng.random();
-    for (0..20_000) |i| {
-        const w = random.intRangeAtMost(u32, 1, if (i % 2 == 0) 40 else 5000);
-        const h = random.intRangeAtMost(u32, 1, if (i % 2 == 0) 40 else 5000);
-        const x = if (i % 3 == 0) random.int(u32) else random.uintAtMost(u32, 4000);
-        const y = if (i % 5 == 0) random.int(u32) else random.uintAtMost(u32, 4000);
-        const ev: MouseEvent = .{ .button = .left, .x = x, .y = y, .press = true, .pixels = true };
-        const cells = toCells(ev, w, h);
-        const at = toCellsAt(ev, @floatFromInt(w), @floatFromInt(h));
-        try std.testing.expectEqual(cells.x, at.col + 1);
-        try std.testing.expectEqual(cells.y, at.row + 1);
-        try std.testing.expect(at.x >= 0 and at.x < 1 and at.y >= 0 and at.y < 1);
-    }
+    const fuzz = @import("shakedown");
+    const property = struct {
+        fn body(_: void, case: *fuzz.Case) !void {
+            const w = fuzz.gen.intRange(case.source, u32, 1, 5000);
+            const h = fuzz.gen.intRange(case.source, u32, 1, 5000);
+            const x = fuzz.gen.int(case.source, u32);
+            const y = fuzz.gen.int(case.source, u32);
+            const ev: MouseEvent = .{ .button = .left, .x = x, .y = y, .press = true, .pixels = true };
+            const cells = toCells(ev, w, h);
+            const at = toCellsAt(ev, @floatFromInt(w), @floatFromInt(h));
+            try std.testing.expectEqual(cells.x, at.col + 1);
+            try std.testing.expectEqual(cells.y, at.row + 1);
+            try std.testing.expect(at.x >= 0 and at.x < 1 and at.y >= 0 and at.y < 1);
+        }
+    };
+    try fuzz.check(std.testing.allocator, {}, property.body, .{ .cases = 10_000 });
 }
 
 test "toCellsAt divides by a fractional cell and says where in the cell" {

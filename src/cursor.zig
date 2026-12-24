@@ -643,18 +643,8 @@ test "a run written as REP is shorter than the glyphs it stands for" {
     try std.testing.expectEqual(@as(usize, 6), out.written().len);
 }
 
-/// A count that exercises every width: each digit count from one to ten,
-/// and both ends of the range.
-fn randomCount(random: std.Random) u32 {
-    return switch (random.uintLessThan(u8, 4)) {
-        0 => random.uintLessThan(u32, 10),
-        1 => random.int(u32) >> random.uintLessThan(u5, 31),
-        2 => std.math.maxInt(u32) - random.uintLessThan(u32, 3),
-        else => random.int(u32),
-    };
-}
-
-test "every cost is the length its writer writes, on random arguments" {
+test "every cost is the length its writer writes, on any arguments" {
+    const fuzz = @import("shakedown");
     const one = [_]struct {
         write: *const fn (*Writer, u32) Writer.Error!void,
         count: *const fn (u32) usize,
@@ -677,25 +667,37 @@ test "every cost is the length its writer writes, on random arguments" {
         .{ .write = deleteLines, .count = cost.deleteLines },
     };
 
-    var buffer: [64]u8 = undefined;
-    var prng: std.Random.DefaultPrng = .init(0xc0575);
-    const random = prng.random();
-    for (0..20_000) |_| {
-        const a = randomCount(random);
-        const b = randomCount(random);
-        for (one) |case| {
-            var w: Writer = .fixed(&buffer);
-            try case.write(&w, a);
-            try std.testing.expectEqual(w.buffered().len, case.count(a));
+    const property = struct {
+        fn holds(a: u32, b: u32) !void {
+            var buffer: [64]u8 = undefined;
+            for (one) |case| {
+                var w: Writer = .fixed(&buffer);
+                try case.write(&w, a);
+                try std.testing.expectEqual(w.buffered().len, case.count(a));
+            }
+            var moved: Writer = .fixed(&buffer);
+            try cursorTo(&moved, .{ .row = a, .col = b });
+            try std.testing.expectEqual(moved.buffered().len, cost.cursorTo(.{ .row = a, .col = b }));
+            var region: Writer = .fixed(&buffer);
+            try scrollRegion(&region, a, b);
+            try std.testing.expectEqual(region.buffered().len, cost.scrollRegion(a, b));
         }
-        var moved: Writer = .fixed(&buffer);
-        try cursorTo(&moved, .{ .row = a, .col = b });
-        try std.testing.expectEqual(moved.buffered().len, cost.cursorTo(.{ .row = a, .col = b }));
-        var region: Writer = .fixed(&buffer);
-        try scrollRegion(&region, a, b);
-        try std.testing.expectEqual(region.buffered().len, cost.scrollRegion(a, b));
-    }
 
+        fn body(_: void, case: *fuzz.Case) !void {
+            try holds(fuzz.gen.int(case.source, u32), fuzz.gen.int(case.source, u32));
+        }
+    };
+    // Both sides of each place the number of digits changes, and the ends.
+    var power: u32 = 1;
+    while (true) : (power *= 10) {
+        try property.holds(power - 1, power);
+        try property.holds(power, power - 1);
+        if (power == 1_000_000_000) break;
+    }
+    try property.holds(std.math.maxInt(u32), std.math.maxInt(u32));
+    try fuzz.check(std.testing.allocator, {}, property.body, .{ .cases = 5_000 });
+
+    var buffer: [64]u8 = undefined;
     const none = [_]struct {
         write: *const fn (*Writer) Writer.Error!void,
         count: *const fn () usize,

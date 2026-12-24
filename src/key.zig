@@ -2996,27 +2996,26 @@ test "fuzz KeyParser" {
 }
 
 test "the events do not depend on where the reads were cut" {
-    // The fuzz target above searches; this always runs. Streams of the
-    // pieces the framing sweep builds from, cut at every point.
-    var prng: std.Random.DefaultPrng = .init(0x5917);
-    const rand = prng.random();
-    for (0..1_000) |_| {
-        var picks: [24]u8 = undefined;
-        const n = rand.intRangeAtMost(usize, 0, picks.len);
-        rand.bytes(picks[0..n]);
-        var stream: [256]u8 = undefined;
-        const bytes = buildStream(picks[0..n], &stream);
+    // Streams of the pieces the framing property builds from, cut at every
+    // point.
+    const fuzz = @import("shakedown");
+    const property = struct {
+        fn body(_: void, case: *fuzz.Case) !void {
+            var picks: [24]u8 = undefined;
+            var stream: [256]u8 = undefined;
+            const bytes = buildStream(fuzz.gen.bytesInto(case.source, &picks), &stream);
 
-        var whole_buffer: [16 * 1024]u8 = undefined;
-        var whole: std.Io.Writer = .fixed(&whole_buffer);
-        try transcribe(bytes, &.{}, &whole);
-        for (0..bytes.len + 1) |cut| {
-            var split_buffer: [16 * 1024]u8 = undefined;
-            var split: std.Io.Writer = .fixed(&split_buffer);
-            try transcribe(bytes, &.{cut}, &split);
-            try std.testing.expectEqualStrings(whole.buffered(), split.buffered());
+            var whole: std.Io.Writer.Allocating = .init(case.gpa);
+            try transcribe(bytes, &.{}, &whole.writer);
+            var split: std.Io.Writer.Allocating = .init(case.gpa);
+            for (0..bytes.len + 1) |cut| {
+                split.clearRetainingCapacity();
+                try transcribe(bytes, &.{cut}, &split.writer);
+                try std.testing.expectEqualStrings(whole.written(), split.written());
+            }
         }
-    }
+    };
+    try fuzz.check(std.testing.allocator, {}, property.body, .{ .cases = 1_000 });
 }
 
 test "fuzz the parameter scanner" {
@@ -3372,30 +3371,6 @@ fn checkFraming(bytes: []const u8) !usize {
     return parsed.len;
 }
 
-test "the two framers agree over a sweep of generated streams" {
-    // The fuzz target below searches; this one always runs, from a fixed
-    // seed, so a disagreement fails the ordinary build rather than waiting
-    // for somebody to start a fuzzer.
-    var prng: std.Random.DefaultPrng = .init(0xf00dface);
-    const rand = prng.random();
-
-    var frames: usize = 0;
-    for (0..20_000) |_| {
-        var picks: [64]u8 = undefined;
-        const n = rand.intRangeAtMost(usize, 0, picks.len);
-        rand.bytes(picks[0..n]);
-
-        var stream: [512]u8 = undefined;
-        frames += try checkFraming(buildStream(picks[0..n], &stream));
-
-        // And the same bytes as themselves, so the sweep covers the stream
-        // nobody designed as well as the one somebody did.
-        frames += try checkFraming(picks[0..n]);
-    }
-    // The generator really is producing sequences rather than noise.
-    try std.testing.expect(frames > 100_000);
-}
-
 test "fuzz the framing against a second framer" {
     // The property: the recursive-descent parser and the state machine
     // written from the grammar frame the same stream into the same
@@ -3406,17 +3381,18 @@ test "fuzz the framing against a second framer" {
     const property = struct {
         fn body(_: void, case: *fuzz.Case) !void {
             var picks: [128]u8 = undefined;
-            const chosen = picks[0..fuzz.gen.intRange(case.source, usize, 0, picks.len)];
-            case.source.bytes(chosen);
+            const chosen = fuzz.gen.bytesInto(case.source, &picks);
 
             var input: [512]u8 = undefined;
-            _ = try checkFraming(buildStream(chosen, &input));
+            const frames = try checkFraming(buildStream(chosen, &input));
+            // The generator really is producing sequences rather than noise.
+            if (frames >= 16) case.reached("a stream of many sequences");
             // And the bytes as they came, which the generator would never
             // have put together.
             _ = try checkFraming(chosen);
         }
     };
-    try fuzz.check(std.testing.allocator, {}, property.body, .{});
+    try fuzz.check(std.testing.allocator, {}, property.body, .{ .cases = 10_000, .reach = &.{"a stream of many sequences"} });
 }
 
 test "rxvt's numbered keys take one bare number, and both framers agree on what is not one" {

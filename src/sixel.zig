@@ -530,17 +530,22 @@ test "an RGBA pixel is drawn in the nearest register, and a transparent one not 
 }
 
 test "the image draws back as itself, of any size and in any palette" {
-    var prng: std.Random.DefaultPrng = .init(7);
-    const r = prng.random();
-    var pixels: [600 * 13]u8 = undefined;
-    var grid: [600 * 13]u16 = undefined;
-    var palette: [256]Rgb = undefined;
-    for (&palette) |*c| c.* = .{ .r = r.int(u8), .g = r.int(u8), .b = r.int(u8) };
-    var buffer: [1 << 17]u8 = undefined;
-    for ([_][2]u32{ .{ 1, 1 }, .{ 7, 5 }, .{ 255, 6 }, .{ 256, 7 }, .{ 257, 12 }, .{ 600, 13 }, .{ 0, 4 }, .{ 3, 0 } }) |size| {
-        const n = size[0] * size[1];
-        for ([_]u16{ 1, 2, 16, 256 }) |colours| {
-            for (pixels[0..n]) |*p| p.* = @intCast(r.uintLessThan(u16, colours));
+    const fuzz = @import("shakedown");
+    const property = struct {
+        fn body(_: void, case: *fuzz.Case) !void {
+            const size = fuzz.gen.oneOf(case.source, [2]u32, &.{ .{ 1, 1 }, .{ 7, 5 }, .{ 255, 6 }, .{ 256, 7 }, .{ 257, 12 }, .{ 600, 13 }, .{ 0, 4 }, .{ 3, 0 } });
+            const colours = fuzz.gen.oneOf(case.source, u16, &.{ 1, 2, 16, 256 });
+            const n = size[0] * size[1];
+            var pixels: [600 * 13]u8 = undefined;
+            var grid: [600 * 13]u16 = undefined;
+            var palette: [256]Rgb = undefined;
+            var buffer: [1 << 17]u8 = undefined;
+            for (palette[0..colours]) |*c| {
+                var channels: [3]u8 = undefined;
+                case.source.bytes(&channels);
+                c.* = .{ .r = channels[0], .g = channels[1], .b = channels[2] };
+            }
+            for (pixels[0..n]) |*p| p.* = @intCast(case.source.below(colours - 1)); // safe: below 256
             const transparent: ?u8 = if (colours > 2) 1 else null;
             const bytes = try written(&buffer, .{
                 .width = size[0],
@@ -562,7 +567,8 @@ test "the image draws back as itself, of any size and in any palette" {
                 try testing.expectEqual(Rgb{ .r = percent(want.r), .g = percent(want.g), .b = percent(want.b) }, got);
             }
         }
-    }
+    };
+    try fuzz.check(testing.allocator, {}, property.body, .{});
 }
 
 test "a picture of any width is written from a fixed block of stack" {

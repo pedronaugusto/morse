@@ -555,57 +555,68 @@ test "parseHyperlink reads params before the first semicolon and the URI after i
 }
 
 test "every hyperlink and sized text the writers write reads back as written" {
-    var prng: std.Random.DefaultPrng = .init(0x05c8_66);
-    const random = prng.random();
-    var buffers: [3][48]u8 = undefined;
-    var out: Writer.Allocating = .init(std.testing.allocator);
-    defer out.deinit();
-    for (0..20_000) |_| {
-        // Every byte a writer accepts wherever it stands: no C0 control, no
-        // DEL and no C1 control. A params list holds no `;`, which is what
-        // ends it.
-        var fields: [3][]const u8 = undefined;
-        for (&buffers, &fields, 0..) |*buffer, *field, n| {
-            field.* = buffer[0..random.uintLessThan(usize, buffer.len + 1)];
-            for (@constCast(field.*)) |*b| {
-                b.* = while (true) {
-                    const c = random.intRangeAtMost(u8, 0x20, 0xff);
-                    if ((c >= 0x7f and c <= 0x9f) or (n == 1 and c == ';')) continue;
-                    break c;
-                };
+    const fuzz = @import("shakedown");
+    const property = struct {
+        /// Text of any bytes a writer accepts wherever they stand: no C0
+        /// control, no DEL and no C1 control. A params list holds no `;`,
+        /// which is what ends it.
+        fn anyText(source: *fuzz.Source, buffer: []u8, comptime semicolon: bool) []const u8 {
+            const text = buffer[0..fuzz.gen.intRange(source, usize, 0, buffer.len)];
+            const printable = 0x7f - 0x20;
+            for (text) |*b| {
+                const at: u8 = @intCast(source.below(printable + 0x60 - 1)); // safe: below 256
+                const c = if (at < printable) at + 0x20 else at - printable + 0xa0;
+                b.* = if (c == ';' and !semicolon) ':' else c;
             }
+            return text;
         }
-        const text, const params, const uri = fields;
-        const size: TextSize = .{
-            .scale = random.int(u3),
-            .width = random.int(u3),
-            .numerator = random.int(u4),
-            .denominator = random.int(u4),
-            .vertical = @fromBackingInt(@intCast(random.uintLessThan(u8, 3))),
-            .horizontal = @fromBackingInt(@intCast(random.uintLessThan(u8, 3))),
-        };
 
-        out.clearRetainingCapacity();
-        try textSize(&out.writer, size, text);
-        const sized = readTextSize(out.written()).?;
-        var want = size;
-        if (want.scale == 0) want.scale = 1;
-        try std.testing.expectEqual(want, sized.size);
-        try std.testing.expectEqualStrings(text, sized.text);
+        fn body(_: void, case: *fuzz.Case) !void {
+            var buffers: [3][48]u8 = undefined;
+            const text = anyText(case.source, &buffers[0], true);
+            const params = anyText(case.source, &buffers[1], false);
+            const uri = anyText(case.source, &buffers[2], true);
+            const size = anyTextSize(case.source);
+            var buffer: [256]u8 = undefined;
 
-        out.clearRetainingCapacity();
-        const given: ?[]const u8 = if (params.len == 0 and random.boolean()) null else params;
-        try hyperlinkStart(&out.writer, uri, given);
-        const link = readHyperlink(out.written()).?;
-        try std.testing.expectEqualStrings(params, link.params);
-        try std.testing.expectEqualStrings(uri, link.uri);
+            var out: Writer = .fixed(&buffer);
+            try textSize(&out, size, text);
+            const sized = readTextSize(out.buffered()).?;
+            var want = size;
+            if (want.scale == 0) want.scale = 1;
+            try std.testing.expectEqual(want, sized.size);
+            try std.testing.expectEqualStrings(text, sized.text);
 
-        out.clearRetainingCapacity();
-        try hyperlinkEnd(&out.writer);
-        const end = readHyperlink(out.written()).?;
-        try std.testing.expectEqualStrings("", end.params);
-        try std.testing.expectEqualStrings("", end.uri);
-    }
+            out = .fixed(&buffer);
+            const given: ?[]const u8 = if (params.len == 0 and fuzz.gen.boolean(case.source)) null else params;
+            try hyperlinkStart(&out, uri, given);
+            const link = readHyperlink(out.buffered()).?;
+            try std.testing.expectEqualStrings(params, link.params);
+            try std.testing.expectEqualStrings(uri, link.uri);
+        }
+    };
+    try fuzz.check(std.testing.allocator, {}, property.body, .{ .cases = 5_000 });
+
+    var buffer: [16]u8 = undefined;
+    var out: Writer = .fixed(&buffer);
+    try hyperlinkEnd(&out);
+    const end = readHyperlink(out.buffered()).?;
+    try std.testing.expectEqualStrings("", end.params);
+    try std.testing.expectEqualStrings("", end.uri);
+}
+
+/// Any size a `TextSize` holds, those the protocol has no meaning for among
+/// them.
+fn anyTextSize(source: *@import("shakedown").Source) TextSize {
+    const gen = @import("shakedown").gen;
+    return .{
+        .scale = gen.int(source, u3),
+        .width = gen.int(source, u3),
+        .numerator = gen.int(source, u4),
+        .denominator = gen.int(source, u4),
+        .vertical = gen.enumValue(source, VerticalAlign),
+        .horizontal = gen.enumValue(source, HorizontalAlign),
+    };
 }
 
 test "fuzz parseTextSize and parseHyperlink" {
@@ -782,41 +793,35 @@ test "OSC caller text refuses every control before writing and preserves UTF-8" 
 }
 
 test "every hyperlink and text-size cost is the length its writer writes" {
-    var prng: std.Random.DefaultPrng = .init(0x05c66);
-    const random = prng.random();
-    var source: [64]u8 = undefined;
-    for (&source) |*b| b.* = 'a' + random.uintLessThan(u8, 26);
+    const fuzz = @import("shakedown");
+    const property = struct {
+        fn body(_: void, case: *fuzz.Case) !void {
+            const letters = fuzz.corpus.repeat("abcdefghijklmnopqrstuvwxyz", 2);
+            const uri = letters[0..fuzz.gen.intRange(case.source, usize, 0, letters.len)];
+            const text = letters[0..fuzz.gen.intRange(case.source, usize, 0, letters.len)];
+            const params: ?[]const u8 = if (fuzz.gen.boolean(case.source)) null else letters[0..fuzz.gen.intRange(case.source, usize, 0, 16)];
+            const size = anyTextSize(case.source);
 
-    var buffer: [256]u8 = undefined;
-    for (0..20_000) |_| {
-        const uri = source[0..random.uintLessThan(usize, source.len)];
-        const text = source[random.uintLessThan(usize, source.len)..];
-        const params: ?[]const u8 = if (random.boolean()) null else source[0..random.uintLessThan(usize, 16)];
-        const size: TextSize = .{
-            .scale = random.int(u3),
-            .width = random.int(u3),
-            .numerator = random.int(u4),
-            .denominator = random.int(u4),
-            .vertical = @fromBackingInt(@intCast(random.uintLessThan(u8, 3))),
-            .horizontal = @fromBackingInt(@intCast(random.uintLessThan(u8, 3))),
-        };
+            var buffer: [256]u8 = undefined;
+            var w: Writer = .fixed(&buffer);
+            try hyperlinkStart(&w, uri, params);
+            try std.testing.expectEqual(w.buffered().len, cost.hyperlinkStart(uri, params));
 
-        var w: Writer = .fixed(&buffer);
-        try hyperlinkStart(&w, uri, params);
-        try std.testing.expectEqual(w.buffered().len, cost.hyperlinkStart(uri, params));
+            w = .fixed(&buffer);
+            try hyperlink(&w, text, uri);
+            try std.testing.expectEqual(w.buffered().len, cost.hyperlink(text, uri));
 
-        w = .fixed(&buffer);
-        try hyperlinkEnd(&w);
-        try std.testing.expectEqual(w.buffered().len, cost.hyperlinkEnd());
+            w = .fixed(&buffer);
+            try textSize(&w, size, text);
+            try std.testing.expectEqual(w.buffered().len, cost.textSize(size, text));
+        }
+    };
+    try fuzz.check(std.testing.allocator, {}, property.body, .{ .cases = 5_000 });
 
-        w = .fixed(&buffer);
-        try hyperlink(&w, text, uri);
-        try std.testing.expectEqual(w.buffered().len, cost.hyperlink(text, uri));
-
-        w = .fixed(&buffer);
-        try textSize(&w, size, text);
-        try std.testing.expectEqual(w.buffered().len, cost.textSize(size, text));
-    }
+    var buffer: [16]u8 = undefined;
+    var w: Writer = .fixed(&buffer);
+    try hyperlinkEnd(&w);
+    try std.testing.expectEqual(w.buffered().len, cost.hyperlinkEnd());
 }
 
 test "every string this package writes frames whole, terminator and all" {
