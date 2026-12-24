@@ -140,7 +140,7 @@ caller supplies deadlines because a terminal need not answer.
 Local build scripts clear `.zig-cache/{o,h,z,tmp}` above the measured cap through preflight; run `bay cache` before direct Zig builds (only a rebuild is lost).
 
 `bay test` runs `bay lint` first, then the unit suite and both examples, in
-Debug by default; `-Dci-lint=false` leaves the lint step out. Tests check writer bytes,
+Debug by default; `-Dci-lint=false` leaves glint out of the lint step. Tests check writer bytes,
 malformed input, split framing, console records and parser round trips.
 `bay examples` runs the examples separately; `bay check` compiles the tests
 and examples without running them. `bay check-consumer`, part of lint, builds a
@@ -155,29 +155,28 @@ bounds remain unit tests. Timing results have no pass/fail ceilings.
 
 The executable accepts `--row <prefix>` and `--smoke`. Units name the work
 performed: calls, moves, images or bytes; sample values are always nanoseconds per
-unit. A smoke image is 32×32 RGBA; a measured image is 512×512. The parser grid
-keeps two input streams, three buffer sizes and four read sizes.
+unit. A smoke image is 32×32 RGBA; a measured image is 512×512. The parser rows
+cover two input streams, three buffer sizes and four read sizes.
 
 `bay bench-ab -- --base <commit> --program budgets --row <prefix> --pairs 5`
-uses preflight's interleaved runner and shakedown's comparison. Both revisions must
-already implement `bench-build` and JSONL row selection; revisions before this
-migration use the old tab-separated output and cannot be compared by that command.
+runs the two revisions in turn and compares them with shakedown. Both must have
+`bench-build` and select rows by name.
 
-[CI](.github/workflows/ci.yml) runs in tiers. The fast tier runs the source checks and
-the Debug suite on `ubuntu-latest`; the merge tier, on the candidate for `main`, adds
-the Debug suite on `macos-latest` and `windows-latest`; the release tier, before a cut,
-runs tests and examples in Debug and ReleaseSafe on all three, plus ReleaseFast on Ubuntu,
-compiles ReleaseSmall on Ubuntu, and runs the hardened profile: `bay hardened` (the suite
-with safety on and `std.testing.allocator` on shakedown's quarantine), `bay hardened-fuzz`
-(the properties under Zig's fuzzer) and, on x86_64 or aarch64 Linux, `bay hardened-tsan`
-(the suite under ThreadSanitizer). Source jobs check formatting, cast reasons and the clock
-policy.
+[CI](.github/workflows/ci.yml) runs in tiers. A pull request, a push to a `land/`
+branch and a weekly run on `main` take the `ci` tier: the source checks on Ubuntu, the
+Debug suite on Ubuntu, macOS and Windows, and the conformance build under `conformance/`
+(`bay conformance` locally) on Ubuntu and macOS. A push that changes only documentation
+runs nothing.
 
-Compile-only jobs cover `x86_64-linux-gnu`, `aarch64-linux-gnu`, `x86_64-windows-gnu`,
-`aarch64-windows-gnu`, `x86_64-macos` and `aarch64-macos`. Separate Ubuntu and macOS
-jobs run the conformance build under `conformance/` (`bay conformance` locally)
-on pull requests and merge or release dispatches, not on pushes to `main`. The merge and release
-tiers also run the Debug suite on Zig master on Ubuntu; it never blocks.
+The release tier runs before a tag: the source checks, the suite in Debug on Ubuntu, in
+ReleaseSafe on all three and in ReleaseFast on Ubuntu, and `bay hardened`, the suite with
+safety on and `std.testing.allocator` on shakedown's quarantine. It compiles the tests and
+examples for `x86_64-linux-gnu`, `aarch64-linux-gnu`, `x86_64-windows-gnu`,
+`aarch64-windows-gnu`, `x86_64-macos` and `aarch64-macos`.
+
+A nightly run adds arm64 Linux and Windows, riscv64 Linux under QEMU, x86_64 FreeBSD in
+a virtual machine, coverage, the suite under ThreadSanitizer (`bay hardened-tsan`) and the
+properties under Zig's fuzzer (`bay hardened-fuzz`).
 
 ## Licence
 
