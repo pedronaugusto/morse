@@ -125,8 +125,9 @@ caller supplies deadlines because a terminal need not answer.
 
 ## Built with
 
-- [Zig](https://ziglang.org) 0.17.0 and its standard library; nothing else is
-  linked into the module.
+- [Zig](https://ziglang.org) 0.17.0 and its standard library.
+- [aegis](https://github.com/pedronaugusto/aegis), for units, checked integers and
+  assertions: the one package the module imports. The module links nothing.
 - [bay](https://github.com/pedronaugusto/bay) runs morse's development.
   [shakedown](https://github.com/pedronaugusto/shakedown) (test support and
   benchmark measurement) and [preflight](https://github.com/pedronaugusto/preflight)

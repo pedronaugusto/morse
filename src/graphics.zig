@@ -480,8 +480,8 @@ comptime {
 // Writing a command.
 //=========================================================================
 
-/// Whether an identity, a count or a gap is not zero, which the protocol spells by
-/// leaving its key out.
+/// Whether an identity, a count or a gap is not zero, which the protocol spells
+/// by leaving its key out.
 fn present(value: anytype) bool {
     return value != @TypeOf(value).fromRaw(0);
 }

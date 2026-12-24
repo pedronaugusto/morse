@@ -1,8 +1,8 @@
 const std = @import("std");
 
-/// What a project that depends on morse builds: the `morse` module, pure Zig
-/// and aegis scalar types, nothing to link. The tests, examples, conformance and
-/// gate are `dev`'s.
+/// What a project that depends on morse builds: the `morse` module, Zig and
+/// aegis, nothing to link. The tests, examples, conformance and gate are
+/// `dev`'s.
 pub fn build(b: *std.Build) void {
     const target = b.standardTargetOptions(.{});
     const optimize = b.standardOptimizeOption(.{});

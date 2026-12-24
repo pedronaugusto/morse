@@ -1,10 +1,12 @@
 # Architecture
 
 Morse writes terminal sequences and parses terminal input. The consumer module
-uses Zig, its standard library and aegis: it owns no terminal, executor or event loop. Writers take caller-owned `std.Io.Writer` storage, and stream parsers retain
-partial input in caller-owned buffers. `ci/layers.zig` declares the production
-module boundaries. Examples, conformance, test support and measurement belong to
-the checkout and are excluded from the fetched consumer's dependency graph.
+uses Zig, its standard library and aegis: it owns no terminal, executor or event
+loop. Writers take caller-owned `std.Io.Writer` storage, and stream parsers
+retain partial input in caller-owned buffers. `ci/layers.zig` declares the
+production module boundaries. Examples, conformance, test support and
+measurement belong to the checkout and are excluded from the fetched consumer's
+dependency graph.
 
 ## Value boundaries
 
@@ -60,9 +62,9 @@ its wire key, so the gate holds with no suppression at those sites.
   positive prefix length. The grammar has no place for a parameter byte behind
   an intermediate; a control sequence with one is framed through its final byte
   and read by nothing, as a terminal ignores it.
-- What `Event.text`, `KeyEvent.text` and the text a writer takes hold is the
-  same: no C0 control, no DEL and no C1 control, a codepoint the end of the
-  text cuts being none.
+- `Event.text`, `KeyEvent.text` and the text a writer accepts hold no C0
+  control, no DEL and no C1 control. In a writer's text, a codepoint cut short
+  is read a byte at a time, so a C1 byte inside it is refused.
 - Writers and their cost functions share the same spelling; existing byte,
   round-trip, split-input and fuzz tests check their relationship. Packed
   mouse modes hold two 16-bit settings in 32 bits.

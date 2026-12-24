@@ -4,9 +4,8 @@
 //! Three sequences carry base64 payloads — the OSC 52 clipboard, the kitty
 //! graphics transmit and iTerm2's inline file — and they carry a lot of it: a
 //! clipboard is as long as whatever the user copied and an image is a
-//! megabyte. So the encoder writes
-//! into the writer's own buffer, and the decoder writes into memory the
-//! caller already had.
+//! megabyte. So the encoder writes into the writer's own buffer, and the
+//! decoder writes into memory the caller already had.
 //!
 //! Nothing here is re-exported by `morse.zig`. A caller who wants base64 has
 //! it in the standard library; this exists so the sequences above spell it
