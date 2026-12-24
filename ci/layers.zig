@@ -93,12 +93,12 @@ pub const required = [_][]const u8{
 
 /// Tokens only their owners may spell. morse spells and reads bytes; the
 /// terminal device, its modes and the console are conduit's. Library code
-/// and unit tests leave clocks to the caller and the bench branch.
+/// and unit tests leave clocks to the caller and `bench/`.
 pub const owned: []const gantry.rules.TokenRule = &.{
     .{ .name = "console owner", .tokens = &.{ "CreateFileW", "ReadConsoleInputW", "GetConsoleMode", "SetConsoleMode" } },
     .{ .name = "console owner", .kind = .string, .tokens = &.{"kernel32"} },
     .{ .name = "terminal mode owner", .tokens = &.{ "tcgetattr", "tcsetattr", "ioctl" } },
-    .{ .name = "clocks belong on the bench branch", .tokens = &.{
+    .{ .name = "clocks belong to the caller", .tokens = &.{
         "Clock",          "Timer",              "Instant",                 "nanoTimestamp",
         "microTimestamp", "milliTimestamp",     "timestamp",               "clock_gettime",
         "gettimeofday",   "mach_absolute_time", "QueryPerformanceCounter", "sleep",
