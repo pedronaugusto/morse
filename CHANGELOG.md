@@ -10,7 +10,8 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 - **`checkText` and the writers that take text refuse C1 controls**, U+0080 to U+009F in UTF-8 and as a lone byte, as
   they do C0 controls and DEL, and `printable` strips them: a terminal that reads C1 ends the string at one. Text in
-  which such a byte is part of another codepoint is unchanged.
+  which such a byte is part of another codepoint is unchanged. A codepoint the end of the text cuts is none, so a
+  title cut inside a character may be refused: cut at a codepoint.
 - **`ClipboardReply.target` is optional**, null for a reply that names no selection. tmux answers that way, and
   `parseClipboardReply` and `KeyParser` read it.
 - **A `Csi` may hold C0 controls**, where a terminal goes on with a sequence past one: they stay in `params` and
@@ -59,7 +60,8 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   where all of it after the `ESC` arrived as typed text; one too long for the buffer ends its `Event.overflow` there
   too, and the sequence that cut it is read.
 - A UTF-8 lead byte `KeyParser` cannot finish with the bytes behind it is dropped at once: those bytes, a lone `ESC`
-  among them, no longer wait for as many more as the codepoint would take.
+  among them, no longer wait for as many more as the codepoint would take. `strip` and `Stripper` take out a lone C1
+  byte behind such a lead byte at the end of the output too.
 - `KeyParser` goes on from where it had got to in a sequence that arrives in many reads, rather than reading it from
   its start at each: a reply of a megabyte costs what its bytes do however it is cut.
 - A kitty key whose associated text is more than four codepoints is read as that key, with its text up to

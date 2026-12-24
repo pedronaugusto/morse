@@ -4,7 +4,8 @@
 //! (U+0080-U+009F). A C1 control counts in both forms a terminal may read it
 //! in, UTF-8 and a lone byte 0x80-0x9f that is no part of a codepoint: some
 //! terminals end a string at the one that is `ST`, or begin a sequence at
-//! the one that is `CSI`.
+//! the one that is `CSI`. Text is read as whole: a codepoint its end cuts is
+//! none, since what a writer puts behind it does not finish it.
 const std = @import("std");
 const utf8 = @import("utf8.zig");
 
@@ -21,7 +22,8 @@ pub const PrintableError = error{NoSpaceLeft};
 
 /// Refuses C0 controls (0x00–0x1f), DEL (0x7f) and C1 controls
 /// (U+0080–U+009F, and a lone byte 0x80–0x9f that is no part of a
-/// codepoint). No text is edited.
+/// codepoint, such as one of a codepoint the end of `text` cuts). No text is
+/// edited.
 pub fn checkText(text: []const u8) CheckTextError!void {
     if (hasControl(text)) return error.ControlInText;
 }
@@ -96,14 +98,13 @@ const Unit = struct {
     control: bool,
 
     /// Reads the one at the front of `text`, which is not empty. The bytes
-    /// of a codepoint the end of `text` cuts are text.
+    /// of a codepoint the end of `text` cuts are bytes that are not UTF-8.
     fn first(text: []const u8) Unit {
         if (text[0] < 0x80) return .{ .len = 1, .control = isControl(text[0]) };
         return switch (utf8.codepoint(text)) {
             .text => |n| .{ .len = n, .control = false },
             .control => |n| .{ .len = n, .control = true },
-            .invalid => .{ .len = 1, .control = maybeC1(text[0]) },
-            .partial => .{ .len = text.len, .control = false },
+            .invalid, .partial => .{ .len = 1, .control = maybeC1(text[0]) },
         };
     }
 };
@@ -216,9 +217,14 @@ test "a C1 control is refused and stripped in both forms, and a codepoint holdin
             try std.testing.expectEqualStrings(text, try printable(&buf, text));
         }
     }
-    // A codepoint the end cuts is no control.
-    try checkText("a\xe4\x9b");
-    try std.testing.expectEqualStrings("a\xe4\x9b", try printable(&buf, "a\xe4\x9b"));
+    // A codepoint the end cuts is none: its bytes stand alone there, whether
+    // or not they are the start of one.
+    for ([_][]const u8{ "a\xe4\x9b", "a\xe0\x9b", "a\xf0\x9f", "a\xf4\x90", "a\xf5\x9b" }) |text| {
+        try std.testing.expectError(error.ControlInText, checkText(text));
+        try std.testing.expectEqualStrings(text[0..2], try printable(&buf, text));
+    }
+    try checkText("a\xe4\xb8");
+    try std.testing.expectEqualStrings("a\xe4\xb8", try printable(&buf, "a\xe4\xb8"));
     var inplace = "a\u{9b}\u{431}\x9cc".*;
     try std.testing.expectEqualStrings("a\u{431}c", try printable(&inplace, &inplace));
 }

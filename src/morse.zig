@@ -726,6 +726,7 @@ test {
     _ = @import("strip.zig");
     _ = @import("style.zig");
     _ = @import("tcap.zig");
+    _ = @import("utf8.zig");
     _ = @import("win32.zig");
 }
 

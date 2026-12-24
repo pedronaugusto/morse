@@ -381,6 +381,13 @@ test "the C0 controls stay and the C1 controls go, in both spellings" {
     try expectStrip("\u{e9}\u{4e2d}\u{1f642}", "\u{e9}\u{4e2d}\u{1f642}");
     // Bytes that are not UTF-8 and not C1 go through as they are.
     try expectStrip("a\xffb\xc3", "a\xffb\xc3");
+    // One no codepoint has there is lone at the end too; the start of a
+    // codepoint is kept.
+    try expectStrip("a\xe0", "a\xe0\x9b");
+    try expectStrip("a\xf0", "a\xf0\x8f");
+    try expectStrip("a\xf4", "a\xf4\x90");
+    try expectStrip("a\xf5", "a\xf5\x9b");
+    try expectStrip("a\xe4\x9b", "a\xe4\x9b");
 }
 
 test "an abandoned sequence ends in front of the byte that abandoned it" {

@@ -816,11 +816,8 @@ pub const asciiKey = @import("key/event.zig").asciiKey;
 /// Reads one UTF-8 codepoint as a key.
 fn decodeUtf8(bytes: []const u8, mods: Modifiers, prefix: usize) Decoded {
     const n = std.unicode.utf8ByteSequenceLength(bytes[0]) catch return .{ .skip = prefix + 1 };
-    if (bytes.len < n) {
-        // Cut short only if what is there goes on with it.
-        for (bytes[1..]) |b| if (b & 0xc0 != 0x80) return .{ .skip = prefix + 1 };
-        return .incomplete;
-    }
+    // Held only when some bytes behind these finish the codepoint.
+    if (bytes.len < n) return if (utf8.codepoint(bytes) == .partial) .incomplete else .{ .skip = prefix + 1 };
     const cp = utf8.decode(bytes[0..n]) catch return .{ .skip = prefix + 1 };
 
     var ev: KeyEvent = .{ .key = .{ .char = cp }, .mods = mods };
@@ -2687,6 +2684,14 @@ test "a lead byte holds back nothing that cannot finish its codepoint" {
         const ev = oneKey(bytes).?;
         try std.testing.expectEqual(Key{ .char = 'q' }, ev.key);
     }
+    // Bytes no codepoint begins with are dropped with nothing behind them.
+    for ([_][]const u8{ "\xc0", "\xf5", "\xe0\x9b", "\xed\xa0", "\xf0\x8f", "\xf4\x90" }) |bytes| {
+        var none: [KeyParser.min_buffer]u8 = undefined;
+        var dropping: KeyParser = .init(&none);
+        var dropped = dropping.feed(bytes);
+        try std.testing.expectEqual(@as(?Event, null), dropped.next());
+        try std.testing.expectEqual(@as(usize, 0), dropping.pending().len);
+    }
 
     // An Escape behind one is a lone Escape.
     var storage: [KeyParser.min_buffer]u8 = undefined;
@@ -3000,8 +3005,13 @@ fn frameWithGrammar(bytes: []const u8, out: []Frame) []Frame {
 fn cutCodepoint(bytes: []const u8) bool {
     const n = std.unicode.utf8ByteSequenceLength(bytes[0]) catch return false;
     if (n <= bytes.len) return false;
-    for (bytes[1..]) |b| if (b < 0x80 or b > 0xbf) return false;
-    return true;
+    // Finished with each byte the lead bytes that narrow the second one allow.
+    for ([_]u8{ 0x80, 0x90, 0xa0 }) |fill| {
+        var whole: [4]u8 = @splat(fill);
+        @memcpy(whole[0..bytes.len], bytes);
+        if (std.unicode.utf8ValidateSlice(whole[0..n])) return true;
+    }
+    return false;
 }
 
 /// Where the sequence beginning at `bytes[0]`, which is an `ESC`, ends, or
@@ -3160,6 +3170,8 @@ const framing_pieces = [_][]const u8{
     "\x1ba",
     "\x1b\xf0\x9f\x99\x82",
     "\xe9\x1b[A",
+    "\xe0\x9b",
+    "\x1b\xf4\x90",
     "\x1b\xf0\x9f",
     "a",
     "hello",

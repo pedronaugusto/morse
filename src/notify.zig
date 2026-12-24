@@ -72,6 +72,12 @@ test "notifications refuse controls in every field before writing and preserve U
         try std.testing.expectError(error.ControlInText, notify9(&out.writer, &bad));
         try std.testing.expectEqual(@as(usize, 0), out.written().len);
     }
+    // A codepoint cut short, which the separator behind it does not finish.
+    for ([_][]const u8{ "\xe0\x9b", "a\xe4\x9b" }) |cut| {
+        try std.testing.expectError(error.ControlInText, notify(&out.writer, cut, "2J"));
+        try std.testing.expectError(error.ControlInText, notify9(&out.writer, cut));
+        try std.testing.expectEqual(@as(usize, 0), out.written().len);
+    }
     try notify(&out.writer, "café", "🐈");
     try notify9(&out.writer, "café 🐈");
     try std.testing.expectEqualStrings("\x1b]777;notify;café;🐈\x1b\\\x1b]9;café 🐈\x1b\\", out.written());
