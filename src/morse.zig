@@ -1047,11 +1047,11 @@ test "the root module re-exports what the README promises" {
     try std.testing.expectEqual(graphics.Medium.direct, graphics.Medium.direct);
     try std.testing.expectEqual(graphics.Quiet.answers, graphics.Quiet.answers);
 
-    const frame: graphics.Frame = .{ .image = animation_image, .edit = 2, .gap = 40 };
+    const frame: graphics.Frame = .{ .image = animation_image, .edit = 2, .gap = graphics.Gap.fromRaw(40) };
     const playing: graphics.Animate = .{ .image = animation_image, .state = .running, .loops = 1 };
     const copying: graphics.Compose = .{ .image = animation_image, .source = 1, .destination = 2 };
     const canvas: graphics.Color = .{ .r = 0xff, .a = 0xff };
-    try std.testing.expect(frame.edit == 2 and frame.gap == 40);
+    try std.testing.expect(frame.edit == 2 and frame.gap == graphics.Gap.fromRaw(40));
     try std.testing.expect(playing.state == graphics.AnimationState.running and playing.loops == 1);
     try std.testing.expect(copying.compose == graphics.Blend.blend);
     try std.testing.expectEqual(@as(u32, 4278190335), canvas.rgba());

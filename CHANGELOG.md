@@ -47,7 +47,6 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   the longest sequence of a kitty key whose text a `KeyEvent` holds whole, with its alternates, modifiers, event type
   and serial. Such a key with more than four codepoints of text could be an `Event.overflow` in a buffer of the
   smallest size.
-
 - **`graphics.Frame.gap` and `graphics.Animate.gap` are a `graphics.Gap`**, a duration in milliseconds, where they were
   an `i32`: `.gap = .fromRaw(48)`. Zero and a negative gap mean what they did.
 - **`Stripper.State.csi_parameter` and `Stripper.State.csi_intermediate` are `Stripper.State.csi`**: what may stand in

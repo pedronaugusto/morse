@@ -14,7 +14,8 @@ The kitty commands and replies in `graphics` distinguish `ImageId`, `ImageNumber
 `QueryImageId` rejects zero because probes need a correlatable identity.
 `Bytes` distinguishes file sizes and offsets from image dimensions.
 `Pixels`, `Cells` and signed `CellOffset` keep image geometry separate from
-terminal geometry through command construction to fixed-key serialization.
+terminal geometry through command construction to fixed-key serialization, and
+`Gap` is a duration in milliseconds.
 `PlaceholderPlacement` checks the underline colour's 24-bit range at construction.
 Framing and reply/event storage sizes return `ByteCount`; extraction to usize
 happens when slicing or asking the allocator for bytes. These types remain in

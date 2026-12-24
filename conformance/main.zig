@@ -1110,7 +1110,7 @@ test "an animation is built out of frames, played, and composed" {
         .format = .rgba,
         .width = morse.graphics.Pixels.fromRaw(2),
         .height = morse.graphics.Pixels.fromRaw(2),
-        .gap = 48,
+        .gap = morse.graphics.Gap.fromRaw(48),
         .quiet = .silent,
     }, &red);
     v.feed();
@@ -1128,7 +1128,7 @@ test "an animation is built out of frames, played, and composed" {
         .height = morse.graphics.Pixels.fromRaw(2),
         .base = 2,
         .compose = .overwrite,
-        .gap = 30,
+        .gap = morse.graphics.Gap.fromRaw(30),
         .quiet = .silent,
     }, &blue);
     v.feed();
@@ -1141,7 +1141,7 @@ test "an animation is built out of frames, played, and composed" {
     // The root frame is made gapless, and `a=a` is the only way it is ever
     // given a gap.
     try checkEqual(@as(u32, 0), animation.gapAt(0));
-    try morse.graphics.animate(v.w(), .{ .image = .{ .id = morse.graphics.ImageId.fromRaw(9) }, .frame = 1, .gap = 40 });
+    try morse.graphics.animate(v.w(), .{ .image = .{ .id = morse.graphics.ImageId.fromRaw(9) }, .frame = 1, .gap = morse.graphics.Gap.fromRaw(40) });
     v.feed();
     try checkEqual(@as(u32, 40), animation.gapAt(0));
 

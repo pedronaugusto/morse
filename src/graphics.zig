@@ -42,6 +42,10 @@ pub const Pixels = aegis.units.Count(enum { pixels }, u32);
 pub const Cells = aegis.units.Count(enum { cells }, u32);
 /// Signed offsets from a parent placement, in terminal cells.
 pub const CellOffset = aegis.units.Count(Cells.Domain, i32);
+/// How long an animation shows a frame before the next. Negative for a
+/// *gapless* frame, which is never shown and is useful only as the canvas
+/// another frame is built on.
+pub const Gap = aegis.units.Duration(.millisecond, i32);
 /// A placeholder underline colour can carry only 24 placement bits.
 pub const PlaceholderPlacement = aegis.int.Ranged(u32, 0, 0xffffff);
 /// The placeholder without an underline colour, which the protocol leaves unwritten.
@@ -367,11 +371,9 @@ pub const Frame = struct {
     compose: Blend = .blend,
     /// The `Y` key: what the canvas is filled with when `base` is zero.
     background: Color = .{},
-    /// The `z` key: how many milliseconds this frame is shown before the
-    /// next one. Zero takes the terminal's own default, and a negative gap
-    /// makes the frame *gapless* -- never shown, and useful only as the
-    /// canvas another frame is built on.
-    gap: i32 = 0,
+    /// The `z` key: how long this frame is shown before the next one. Zero
+    /// takes the terminal's own default.
+    gap: Gap = Gap.fromRaw(0),
     /// The `f` key.
     format: Format = .rgba,
     /// The `t` key.
@@ -409,9 +411,8 @@ pub const Animate = struct {
     /// The `r` key: which frame `gap` is about, counting from one. The root
     /// frame is made with no gap, so this is the only way to give it one.
     frame: u32 = 0,
-    /// The `z` key: the gap in milliseconds for `frame`. Zero leaves it as
-    /// it was, and a negative gap makes that frame gapless.
-    gap: i32 = 0,
+    /// The `z` key: the gap of `frame`. Zero leaves it as it was.
+    gap: Gap = Gap.fromRaw(0),
     /// The `v` key: how many times to play. Zero leaves the count as it
     /// was, one plays for ever, and anything larger plays that many times
     /// less one. Stopping resets the count.
@@ -479,7 +480,7 @@ comptime {
 // Writing a command.
 //=========================================================================
 
-/// Whether an identity or a count is not zero, which the protocol spells by
+/// Whether an identity, a count or a gap is not zero, which the protocol spells by
 /// leaving its key out.
 fn present(value: anytype) bool {
     return value != @TypeOf(value).fromRaw(0);
@@ -739,7 +740,7 @@ fn writeFrame(k: *Keys, cmd: Frame) Writer.Error!void {
     if (present(cmd.y)) try k.int('y', cmd.y.raw());
     if (cmd.base != 0) try k.int('c', cmd.base);
     if (cmd.edit != 0) try k.int('r', cmd.edit);
-    if (cmd.gap != 0) try k.signed('z', cmd.gap);
+    if (present(cmd.gap)) try k.signed('z', cmd.gap.raw());
     if (cmd.compose != .blend) try k.int('X', @backingInt(cmd.compose));
     if (cmd.background.rgba() != 0) try k.int('Y', cmd.background.rgba());
 }
@@ -793,7 +794,7 @@ pub fn animate(w: *Writer, cmd: Animate) Writer.Error!void {
     try writeAnimationImage(&keys, cmd.image);
     if (cmd.state != .unchanged) try keys.int('s', @backingInt(cmd.state));
     if (cmd.frame != 0) try keys.int('r', cmd.frame);
-    if (cmd.gap != 0) try keys.signed('z', cmd.gap);
+    if (present(cmd.gap)) try keys.signed('z', cmd.gap.raw());
     if (cmd.current != 0) try keys.int('c', cmd.current);
     if (cmd.loops != 0) try keys.int('v', cmd.loops);
     try w.writeAll(seq.st);
@@ -1314,7 +1315,7 @@ fn readAnimation(bytes: []const u8) ?Animation {
             .y = Pixels.fromRaw(keyInt(c, 'y') orelse return null),
             .compose = keyCompose(c, 'X') orelse return null,
             .background = keyColor(c, 'Y') orelse return null,
-            .gap = keySigned(c, 'z') orelse return null,
+            .gap = Gap.fromRaw(keySigned(c, 'z') orelse return null),
             .format = keyFormat(c) orelse return null,
             .medium = keyMedium(c) orelse return null,
             .width = Pixels.fromRaw(keyInt(c, 's') orelse return null),
@@ -1335,7 +1336,7 @@ fn readAnimation(bytes: []const u8) ?Animation {
             },
             .current = keyInt(c, 'c') orelse return null,
             .frame = keyInt(c, 'r') orelse return null,
-            .gap = keySigned(c, 'z') orelse return null,
+            .gap = Gap.fromRaw(keySigned(c, 'z') orelse return null),
             .loops = keyInt(c, 'v') orelse return null,
             .quiet = quiet,
         } },
@@ -1796,7 +1797,7 @@ test "a frame with every key writes them in the documented order" {
         .y = Pixels.fromRaw(5),
         .compose = .overwrite,
         .background = .{ .r = 0xff, .a = 0xff },
-        .gap = 48,
+        .gap = Gap.fromRaw(48),
         .format = .rgb,
         .medium = .shared_memory,
         .width = Pixels.fromRaw(100),
@@ -1828,12 +1829,12 @@ test "the gap of a frame is written on both sides of zero, and not at zero" {
     // A positive gap is milliseconds; a negative one makes the frame
     // gapless, which is a frame that exists only to be another frame's
     // canvas; zero means the terminal's own default and is left out.
-    const cases = [_]struct { gap: i32, bytes: []const u8 }{
-        .{ .gap = -1, .bytes = "\x1b_Ga=f,i=1,z=-1;\x1b\\" },
-        .{ .gap = 0, .bytes = "\x1b_Ga=f,i=1;\x1b\\" },
-        .{ .gap = 48, .bytes = "\x1b_Ga=f,i=1,z=48;\x1b\\" },
-        .{ .gap = 2147483647, .bytes = "\x1b_Ga=f,i=1,z=2147483647;\x1b\\" },
-        .{ .gap = -2147483648, .bytes = "\x1b_Ga=f,i=1,z=-2147483648;\x1b\\" },
+    const cases = [_]struct { gap: Gap, bytes: []const u8 }{
+        .{ .gap = Gap.fromRaw(-1), .bytes = "\x1b_Ga=f,i=1,z=-1;\x1b\\" },
+        .{ .gap = Gap.fromRaw(0), .bytes = "\x1b_Ga=f,i=1;\x1b\\" },
+        .{ .gap = Gap.fromRaw(48), .bytes = "\x1b_Ga=f,i=1,z=48;\x1b\\" },
+        .{ .gap = Gap.fromRaw(2147483647), .bytes = "\x1b_Ga=f,i=1,z=2147483647;\x1b\\" },
+        .{ .gap = Gap.fromRaw(-2147483648), .bytes = "\x1b_Ga=f,i=1,z=-2147483648;\x1b\\" },
     };
     for (cases) |case| {
         var out: Writer.Allocating = .init(std.testing.allocator);
@@ -1915,7 +1916,7 @@ test "animation control writes the state, the frame, the gap, the current frame 
         .image = .{ .id = ImageId.fromRaw(7) },
         .state = .running,
         .frame = 3,
-        .gap = 48,
+        .gap = Gap.fromRaw(48),
         .current = 2,
         .loops = 5,
         .quiet = .silent,
@@ -1930,7 +1931,7 @@ test "animation control writes the state, the frame, the gap, the current frame 
     // seven, which is the only way the root frame ever gets one.
     var gap: Writer.Allocating = .init(std.testing.allocator);
     defer gap.deinit();
-    try animate(&gap.writer, .{ .image = .{ .id = ImageId.fromRaw(7) }, .frame = 3, .gap = 48 });
+    try animate(&gap.writer, .{ .image = .{ .id = ImageId.fromRaw(7) }, .frame = 3, .gap = Gap.fromRaw(48) });
     try std.testing.expectEqualStrings("\x1b_Ga=a,i=7,r=3,z=48\x1b\\", gap.written());
 
     // And the one a client-driven animation sends per tick.
@@ -2006,7 +2007,7 @@ test "every animation command reads back as the command that wrote it" {
             .y = Pixels.fromRaw(5),
             .compose = .overwrite,
             .background = .{ .r = 1, .g = 2, .b = 3, .a = 4 },
-            .gap = -40,
+            .gap = Gap.fromRaw(-40),
             .format = .png,
             .medium = .file,
             .width = Pixels.fromRaw(7),
@@ -2022,7 +2023,7 @@ test "every animation command reads back as the command that wrote it" {
             .state = .loading,
             .current = 6,
             .frame = 7,
-            .gap = -1,
+            .gap = Gap.fromRaw(-1),
             .loops = 8,
             .quiet = .silent,
         } },
@@ -2097,7 +2098,7 @@ test "fuzz the animation round trip" {
                         .b = @truncate(d >> 8),
                         .a = @truncate(d),
                     },
-                    .gap = @bitCast(e),
+                    .gap = Gap.fromRaw(@bitCast(e)),
                     .format = switch (@as(u2, @truncate(a >> 5))) {
                         0 => .rgb,
                         1 => .png,
@@ -2121,7 +2122,7 @@ test "fuzz the animation round trip" {
                     .state = @fromBackingInt(@intCast(@as(u8, @truncate(a >> 10)) % 4)),
                     .current = b,
                     .frame = c,
-                    .gap = @bitCast(d),
+                    .gap = Gap.fromRaw(@bitCast(d)),
                     .loops = e,
                     .quiet = quiet,
                 } },
