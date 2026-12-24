@@ -60,7 +60,8 @@ its wire key, so the gate holds with no suppression at those sites.
   maximum sequence size, which also bounds the scratch used for style diffs.
 - Escape framing starts on ESC and returns either an incomplete frame or a
   positive prefix length. The grammar has no place for a parameter byte behind
-  an intermediate; a control sequence with one is framed through its final byte
+  an intermediate, nor for a private marker but straight after the `CSI`; a
+  control sequence with one is framed through its final byte
   and read by nothing, as a terminal ignores it. `KeyParser` alone ends one
   sooner, at a `$` behind the number of a key, which is how rxvt sends shift.
 - `Event.text`, `KeyEvent.text` and the text a writer accepts hold no C0

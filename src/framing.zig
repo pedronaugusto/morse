@@ -45,8 +45,9 @@ pub const Csi = struct {
     /// sequence abandoned by a byte that cannot stand in it -- `ESC`, `CAN`,
     /// `SUB`, a byte past ASCII: it ends in front of that byte, which is read
     /// again as whatever it begins. The other is one with a parameter byte
-    /// behind an intermediate, which the grammar has no place for: a terminal
-    /// ignores all of it, its last byte included.
+    /// behind an intermediate, or a private marker anywhere but straight after
+    /// the `CSI`, which the grammar has no place for: a terminal ignores all
+    /// of it, its last byte included.
     final: u8,
     /// How many bytes the sequence took, from the `ESC` through the byte
     /// that ended it, or up to the byte that abandoned it.
@@ -132,7 +133,10 @@ pub fn parseCsi(bytes: []const u8) ?Csi {
         i += 1;
     }
     const params_start = i;
-    while (i < bytes.len and ((bytes[i] >= 0x30 and bytes[i] <= 0x3f) or standsInside(bytes[i]))) : (i += 1) {}
+    var misplaced = false;
+    while (i < bytes.len and ((bytes[i] >= 0x30 and bytes[i] <= 0x3f) or standsInside(bytes[i]))) : (i += 1) {
+        if (bytes[i] >= '<' and bytes[i] <= '?') misplaced = true;
+    }
     const params_end = i;
     while (i < bytes.len and ((bytes[i] >= 0x20 and bytes[i] <= 0x2f) or standsInside(bytes[i]))) : (i += 1) {}
     const intermediates_end = i;
@@ -146,7 +150,7 @@ pub fn parseCsi(bytes: []const u8) ?Csi {
         .body = bytes[2..i],
         .params = bytes[params_start..params_end],
         .intermediates = bytes[params_end..intermediates_end],
-        .final = if (ended and i == intermediates_end) bytes[i] else 0,
+        .final = if (ended and !misplaced and i == intermediates_end) bytes[i] else 0,
         .len = ByteCount.fromRaw(if (ended) i + 1 else i),
     };
 }
@@ -262,6 +266,19 @@ test "a parameter byte behind an intermediate makes a sequence to ignore, throug
     // Not here whole, and abandoned part way like any other.
     try testing.expect(parseCsi("\x1b[ 1") == null);
     try testing.expectEqual(@as(usize, 4), parseCsi("\x1b[ 1\x1b[m").?.len.raw());
+}
+
+test "a private marker behind the first place makes a sequence to ignore, through its last byte" {
+    for ([_][]const u8{ "\x1b[1;?mX", "\x1b[1<;3mX", "\x1b[??1hX", "\x1b[?1;=2 hX", "\x1b[\n1\n>mX" }) |bytes| {
+        const c = parseCsi(bytes).?;
+        try testing.expectEqual(@as(u8, 0), c.final);
+        try testing.expectEqual(bytes.len - 1, c.len.raw());
+    }
+    for ([_][]const u8{ "\x1b[?1h", "\x1b[<0;1;2M", "\x1b[>4;2m", "\x1b[\n=1u" }) |bytes| {
+        const c = parseCsi(bytes).?;
+        try testing.expectEqual(bytes[bytes.len - 1], c.final);
+        try testing.expect(c.marker != 0);
+    }
 }
 
 test "a C0 control inside a control sequence leaves it open, and is there to execute" {

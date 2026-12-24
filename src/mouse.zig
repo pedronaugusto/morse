@@ -205,7 +205,8 @@ pub const x10_max = 255 - x10_bias;
 /// was asked for. `mouse` always turns an encoding on, so a program that
 /// sets its modes through this package never sees one; it is read because a
 /// terminal left in that state by something earlier still sends them, and
-/// `KeyParser` frames them either way.
+/// `KeyParser` frames them either way, but for one inside a bracketed paste,
+/// which is pasted text.
 ///
 /// Two things the encoding cannot say, both of which `parseMouse` can. A
 /// release names no button -- every release is `Button.none` with `motion`

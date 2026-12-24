@@ -77,7 +77,10 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   text at one, which arrives as a key with no text, and leaves a control out of a kitty key's associated text;
   `KeyEvent.typed` gives a cluster with one no text.
 - `KeyParser` reads a control behind a bare `CSI M` as itself, where it took the bytes as a mouse report: a mouse button
-  is never one. `CSI M` pasted in front of the end of the paste no longer hides that the paste ended.
+  is never one. Between `Event.paste_start` and `Event.paste_end` no `CSI M` is a mouse report, so one pasted in front
+  of the end of the paste, alone or with a byte or two behind it, no longer hides that the paste ended.
+- `parseCsi` frames a control sequence with a private marker anywhere but straight after the `CSI`, such as `CSI 1;?m`,
+  with `Csi.final` zero: a terminal ignores all of it, where its other parameters were there to apply.
 - A UTF-8 lead byte `KeyParser` cannot finish with the bytes behind it is dropped at once: those bytes, a lone `ESC`
   among them, no longer wait for as many more as the codepoint would take. `strip` and `Stripper` take out a lone C1
   byte behind such a lead byte at the end of the output too.

@@ -335,6 +335,8 @@ pub const KeyParser = struct {
     /// goes on from there, so a long sequence that arrives a few bytes at a
     /// time is read once.
     seen: usize = 0,
+    /// Private: a paste has begun and not ended, and what arrives is its text.
+    pasting: bool = false,
 
     /// A parser over `buffer`, which must be at least `min_buffer` bytes.
     pub fn init(buffer: []u8) KeyParser {
@@ -475,6 +477,7 @@ pub const KeyParser = struct {
         p.dropped = 0;
         p.waiting = false;
         p.seen = 0;
+        p.pasting = false;
     }
 
     /// Moves the unread bytes to the front, making room at the end.
@@ -574,7 +577,7 @@ pub const Events = struct {
 
             if (p.start == p.end) return null;
 
-            switch (decode(p.buffer[p.start..p.end], p.seen, p.report_key_up, &p.console)) {
+            switch (decode(p.buffer[p.start..p.end], p.seen, p.pasting, p.report_key_up, &p.console)) {
                 .ready => |done| {
                     p.start += done.len;
                     p.seen = 0;
@@ -585,6 +588,11 @@ pub const Events = struct {
                         },
                         else => {},
                     };
+                    switch (done.event) {
+                        .paste_start => p.pasting = true,
+                        .paste_end => p.pasting = false,
+                        else => {},
+                    }
                     return p.read(done.event);
                 },
                 .skip => |n| {
@@ -747,11 +755,11 @@ fn ready(event: Event, len: usize) Decoded {
 ///
 /// `seen` is zero, or how many of `bytes` an earlier call that returned
 /// `.incomplete` had, less one at least: those are not searched again for
-/// the end of the sequence.
-fn decode(bytes: []const u8, seen: usize, report_key_up: bool, console: *win32.State) Decoded {
+/// the end of the sequence. `pasting` says the bytes are a paste's.
+fn decode(bytes: []const u8, seen: usize, pasting: bool, report_key_up: bool, console: *win32.State) Decoded {
     aegis.assert.invariant(bytes.len != 0, "bytes.len != 0");
     aegis.assert.invariant(seen <= bytes.len, "seen <= bytes.len");
-    if (bytes[0] == seq.esc) return decodeEscape(bytes, seen, report_key_up, console);
+    if (bytes[0] == seq.esc) return decodeEscape(bytes, seen, pasting, report_key_up, console);
     return decodeRun(bytes);
 }
 
@@ -855,13 +863,13 @@ pub const setText = @import("key/event.zig").setText;
 /// Reads a sequence introduced by `ESC`, which is every sequence there is —
 /// and also alt, which terminals spell by putting an `ESC` in front of the
 /// key's own bytes.
-fn decodeEscape(bytes: []const u8, seen: usize, report_key_up: bool, console: *win32.State) Decoded {
+fn decodeEscape(bytes: []const u8, seen: usize, pasting: bool, report_key_up: bool, console: *win32.State) Decoded {
     // A lone ESC is both the Escape key and the start of everything else.
     // Nothing in the stream resolves that, so it waits; see KeyParser.flush.
     if (bytes.len == 1) return .incomplete;
 
     return switch (bytes[1]) {
-        '[' => decodeCsi(bytes, seen, report_key_up, console),
+        '[' => decodeCsi(bytes, seen, pasting, report_key_up, console),
         'O' => decodeSs3(bytes, seen),
         // OSC, DCS, SOS, PM and APC: a string with a terminator, framed here
         // and read by KeyParser.read before the caller receives it.
@@ -998,7 +1006,7 @@ fn rxvtCursorKey(final: u8) ?Key {
 /// marker, an intermediate byte, or more parameters than this parser holds is
 /// still a sequence whose length is known, so it comes back whole as
 /// `Event.unhandled` rather than being resynchronised byte by byte.
-fn decodeCsi(bytes: []const u8, seen: usize, report_key_up: bool, console: *win32.State) Decoded {
+fn decodeCsi(bytes: []const u8, seen: usize, pasting: bool, report_key_up: bool, console: *win32.State) Decoded {
     // A final immediately after CSI has no parameters to scan or copy.
     // M is deliberately absent: its three X10 fields still need framing.
     if (bytes.len > 2 and bytes[2] >= 0x40 and bytes[2] <= 0x7e) {
@@ -1064,7 +1072,9 @@ fn decodeCsi(bytes: []const u8, seen: usize, report_key_up: bool, console: *win3
     // has a length the final byte alone does not give. The button is biased
     // past the controls in every terminal, so a control in its place is no
     // report's: it begins whatever comes next, and is not held for two more.
-    if (!private and final == 'M' and param_start == param_end and intermediate_end == param_end) {
+    // Nor does a terminal report the mouse inside a paste. A `CSI M` there was
+    // pasted, and the bytes behind it may be the paste's end.
+    if (!pasting and !private and final == 'M' and param_start == param_end and intermediate_end == param_end) {
         if (i + 1 < bytes.len and bytes[i + 1] < mouse.x10_bias) return abandoned(bytes, i + 1);
         const report_len = i + 1 + x10_mouse_fields;
         if (bytes.len < report_len) return .incomplete;
@@ -1372,7 +1382,8 @@ fn fillText(ev: *KeyEvent, params: Params) bool {
 /// They are framed but not decoded here -- `parseMouseX10` reads them -- and
 /// framing them is not optional: a parser that stopped at the `M` would hand
 /// the next three to the key decoder. A coordinate may be any byte, since a
-/// terminal past column 223 sends one that has wrapped or been cut off; the
+/// terminal past column 223 sends one that has wrapped or been cut off (xterm
+/// a zero, the Linux console whatever the sum leaves, an `ESC` at one column); the
 /// button never needs that room, so it is never below `mouse.x10_bias`.
 const x10_mouse_fields = 3;
 
@@ -3083,7 +3094,7 @@ fn frameWithParser(bytes: []const u8, out: []Frame) []Frame {
     var i: usize = 0;
     while (i < bytes.len and frames < out.len) {
         const introduced = bytes[i] == seq.esc;
-        const used = switch (decode(bytes[i..], 0, false, &console)) {
+        const used = switch (decode(bytes[i..], 0, false, false, &console)) {
             .ready => |done| done.len,
             .skip => |n| n,
             .incomplete => break,
@@ -3427,6 +3438,10 @@ test "an X10 mouse report whose fields look like an escape is still one sequence
     // A coordinate byte may be any value at all, ESC included, and framing
     // by length is the only thing that gets this right.
     try expectUnhandled("\x1b[M\x20\x1b\x5b");
+    // A click at column 227 of the Linux console, and one past xterm's last:
+    // no control and C was typed, and no control and space.
+    try expectUnhandled("\x1b[M\x20\x03\x21");
+    try expectUnhandled("\x1b[M\x20\x00\x21");
 }
 
 test "a control behind a bare CSI M is no button, and is read as itself" {
@@ -3453,6 +3468,55 @@ test "a control behind a bare CSI M is no button, and is read as itself" {
             try std.testing.expectEqual(@as(?Event, null), events.next());
         }
     }
+}
+
+test "a CSI M that was pasted is no mouse report, and hides no end of the paste" {
+    for ([_][]const u8{ "", " ", " !", " \r" }) |behind| {
+        var input: [40]u8 = undefined;
+        const bytes = try std.fmt.bufPrint(&input, "\x1b[200~x\x1b[M{s}\x1b[201~\x1b[M\x20\x41\x41", .{behind});
+        for (0..bytes.len) |cut| {
+            var storage: [KeyParser.min_buffer]u8 = undefined;
+            var parser: KeyParser = .init(&storage);
+            var starts: usize = 0;
+            var ends: usize = 0;
+            var pasted: usize = 0;
+            var reports: usize = 0;
+            for ([_][]const u8{ bytes[0..cut], bytes[cut..] }) |read| {
+                var events = parser.feed(read);
+                while (events.next()) |event| switch (event) {
+                    .paste_start => starts += 1,
+                    .paste_end => ends += 1,
+                    .unhandled => |whole| {
+                        try std.testing.expectEqualStrings("\x1b[M", whole);
+                        pasted += 1;
+                    },
+                    // Behind the paste a report is one again.
+                    .mouse => {
+                        try std.testing.expectEqual(@as(usize, 1), ends);
+                        reports += 1;
+                    },
+                    else => try std.testing.expectEqual(@as(usize, 0), ends),
+                };
+            }
+            try std.testing.expectEqual([_]usize{ 1, 1, 1, 1 }, .{ starts, ends, pasted, reports });
+        }
+    }
+}
+
+test "a sequence with a private marker out of place is no key, report or reply" {
+    for ([_][]const u8{ "\x1b[1;?A", "\x1b[1;5>A", "\x1b[<0;1;<2M", "\x1b[??1;2c", "\x1b[?1;?2c", "\x1b[?6;?1R", "\x1b[?996;?1n", "\x1b[?997;?1n" }) |bytes| {
+        try expectUnhandled(bytes);
+    }
+}
+
+test "a parser that is reset is in no paste" {
+    var storage: [KeyParser.min_buffer]u8 = undefined;
+    var parser: KeyParser = .init(&storage);
+    var events = parser.feed("\x1b[200~");
+    try std.testing.expectEqual(Event.paste_start, events.next().?);
+    parser.reset();
+    events = parser.feed("\x1b[M\x20\x41\x41");
+    try std.testing.expectEqual(@as(u32, 0x41 - 32), events.next().?.mouse.x);
 }
 
 test "an X10 mouse report split across reads is held until it is whole" {
