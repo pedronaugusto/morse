@@ -46,10 +46,8 @@ pub const Stripper = struct {
         text,
         /// Just past an `ESC`.
         escape,
-        /// In a control sequence's parameter bytes.
-        csi_parameter,
-        /// In a control sequence's intermediate bytes.
-        csi_intermediate,
+        /// In a control sequence, before its final byte.
+        csi,
         /// In a control string.
         string,
         /// In a control string, just past an `ESC`.
@@ -100,20 +98,10 @@ pub const Stripper = struct {
             switch (s.state) {
                 .text => i = try s.text(w, bytes, i),
                 .escape => i = try s.introduced(w, bytes, i),
-                .csi_parameter => switch (bytes[i]) {
-                    0x30...0x3f => i += 1,
-                    0x20...0x2f => {
-                        s.state = .csi_intermediate;
-                        i += 1;
-                    },
-                    0x40...0x7e => {
-                        s.state = .text;
-                        i += 1;
-                    },
-                    else => i = try s.interrupted(w, bytes, i),
-                },
-                .csi_intermediate => switch (bytes[i]) {
-                    0x20...0x2f => i += 1,
+                .csi => switch (bytes[i]) {
+                    // Parameters and intermediates, in whatever order: out of
+                    // theirs, the sequence is ignored, and ends no earlier.
+                    0x20...0x3f => i += 1,
                     0x40...0x7e => {
                         s.state = .text;
                         i += 1;
@@ -250,7 +238,7 @@ pub const Stripper = struct {
     fn introduced(s: *Stripper, w: *Writer, bytes: []const u8, i: usize) Writer.Error!usize {
         const b = bytes[i];
         if (b == '[') {
-            s.state = .csi_parameter;
+            s.state = .csi;
         } else if (b == ']' or b == 'P' or b == 'X' or b == '^' or b == '_') {
             s.state = .string;
         } else if (b >= 0x20 and b <= 0x2f) {
@@ -400,6 +388,12 @@ test "an abandoned sequence ends in front of the byte that abandoned it" {
     try expectStrip("x", "\x1b[1;2\x1b[mx");
 }
 
+test "a sequence with a parameter byte behind an intermediate goes through its last byte" {
+    try expectStrip("X", "\x1b[ 1mX");
+    try expectStrip("\nX", "\x1b[?4 1\n;2$mX");
+    try expectStrip("\x18mX", "\x1b[ 1\x18mX");
+}
+
 test "a sequence still open at the end is dropped" {
     try expectStrip("a", "a\x1b[12");
     try expectStrip("a", "a\x1b]2;never ends");
@@ -486,6 +480,7 @@ test "fuzz Stripper" {
         "\u{9b}\xc2\x9b\x9b\xe2\x82",
         "\x1b]0;t\x18a\x1bPq\x1ab",
         "\x1b[3\n1mr\x1b\t(\x7fB",
+        "\x1b[ 1mx",
     };
     const property = struct {
         // Every place the input can be split, which is what "any split" says.

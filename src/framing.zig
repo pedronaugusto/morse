@@ -30,8 +30,8 @@ pub const Csi = struct {
     /// The private marker, `<`, `=`, `>` or `?`, written straight after the
     /// `CSI`; zero for none.
     marker: u8,
-    /// Everything between the `CSI` and the final byte, or the byte that
-    /// abandoned the sequence. Borrowed.
+    /// Everything between the `CSI` and the byte that ended or abandoned the
+    /// sequence. Borrowed.
     body: []const u8,
     /// The parameter bytes: digits, `;` between parameters and `:` between
     /// the sub-parameters of one. Borrowed.
@@ -41,14 +41,15 @@ pub const Csi = struct {
     intermediates: []const u8,
     /// The final byte, 0x40 to 0x7e, which says what the sequence is.
     ///
-    /// Zero for a sequence abandoned by a byte that cannot stand in one --
-    /// `ESC`, `CAN`, `SUB`, a byte past ASCII, a parameter byte after an
-    /// intermediate -- which is how a terminal interrupted part way through a
-    /// sequence goes on to the next thing: the sequence ends in front of that
-    /// byte, and the byte is read again as whatever it begins.
+    /// Zero for a sequence that says nothing and is only read past. One is a
+    /// sequence abandoned by a byte that cannot stand in it -- `ESC`, `CAN`,
+    /// `SUB`, a byte past ASCII: it ends in front of that byte, which is read
+    /// again as whatever it begins. The other is one with a parameter byte
+    /// behind an intermediate, which the grammar has no place for: a terminal
+    /// ignores all of it, its last byte included.
     final: u8,
-    /// How many bytes the sequence took, from the `ESC` through the final
-    /// byte, or up to the byte that abandoned it.
+    /// How many bytes the sequence took, from the `ESC` through the byte
+    /// that ended it, or up to the byte that abandoned it.
     len: ByteCount,
 
     /// The parameter at `index`, counting from zero, as a number: the field
@@ -134,16 +135,19 @@ pub fn parseCsi(bytes: []const u8) ?Csi {
     while (i < bytes.len and ((bytes[i] >= 0x30 and bytes[i] <= 0x3f) or standsInside(bytes[i]))) : (i += 1) {}
     const params_end = i;
     while (i < bytes.len and ((bytes[i] >= 0x20 and bytes[i] <= 0x2f) or standsInside(bytes[i]))) : (i += 1) {}
+    const intermediates_end = i;
+    // Only a parameter byte behind an intermediate leaves anything to read
+    // here, up to the byte that ends what a terminal then ignores.
+    while (i < bytes.len and ((bytes[i] >= 0x20 and bytes[i] <= 0x3f) or standsInside(bytes[i]))) : (i += 1) {}
     if (i >= bytes.len) return null;
-    const final = bytes[i];
-    const whole = final >= 0x40 and final <= 0x7e;
+    const ended = bytes[i] >= 0x40 and bytes[i] <= 0x7e;
     return .{
         .marker = marker,
         .body = bytes[2..i],
         .params = bytes[params_start..params_end],
-        .intermediates = bytes[params_end..i],
-        .final = if (whole) final else 0,
-        .len = ByteCount.fromRaw(if (whole) i + 1 else i),
+        .intermediates = bytes[params_end..intermediates_end],
+        .final = if (ended and i == intermediates_end) bytes[i] else 0,
+        .len = ByteCount.fromRaw(if (ended) i + 1 else i),
     };
 }
 
@@ -244,6 +248,22 @@ test "a byte that cannot end a control sequence abandons it in front of that byt
     try testing.expectEqualStrings("12", c.params);
 }
 
+test "a parameter byte behind an intermediate makes a sequence to ignore, through its last byte" {
+    const c = parseCsi("\x1b[4 1\n;2$mX").?;
+    try testing.expectEqual(@as(u8, 0), c.final);
+    try testing.expectEqual(@as(usize, 10), c.len.raw());
+    try testing.expectEqualStrings("4 1\n;2$", c.body);
+    try testing.expectEqualStrings("4", c.params);
+    try testing.expectEqualStrings(" ", c.intermediates);
+    var controls = c.controls();
+    try testing.expectEqual(@as(?u8, '\n'), controls.next());
+    try testing.expectEqual(@as(?u8, null), controls.next());
+
+    // Not here whole, and abandoned part way like any other.
+    try testing.expect(parseCsi("\x1b[ 1") == null);
+    try testing.expectEqual(@as(usize, 4), parseCsi("\x1b[ 1\x1b[m").?.len.raw());
+}
+
 test "a C0 control inside a control sequence leaves it open, and is there to execute" {
     const c = parseCsi("\x1b[\r?3\n1;\x7f4\t m").?;
     try testing.expectEqual(@as(u8, '?'), c.marker);
@@ -325,7 +345,7 @@ test "a control string not all here yet is not framed" {
 
 test "fuzz framing a control sequence: what it frames lies inside the bytes, and frames again the same" {
     const fuzz = @import("shakedown");
-    const examples = [_][]const u8{ "\x1b[?62;4;22c", "\x1b[2 q", "\x1b[12;40R", "\x1b[<0;10;5M", "\x1b[3\n1m", "\x1b[" };
+    const examples = [_][]const u8{ "\x1b[?62;4;22c", "\x1b[2 q", "\x1b[12;40R", "\x1b[<0;10;5M", "\x1b[3\n1m", "\x1b[ 1m", "\x1b[" };
     const property = struct {
         fn inside(bytes: []const u8, part: []const u8) bool {
             if (part.len == 0) return true;
@@ -339,7 +359,8 @@ test "fuzz framing a control sequence: what it frames lies inside the bytes, and
             try std.testing.expect(inside(bytes[0..len], csi.body));
             try std.testing.expect(inside(csi.body, csi.params));
             try std.testing.expect(inside(bytes[0..len], csi.intermediates));
-            // An abandoned sequence ends in front of the byte that abandoned it, so alone it is not yet whole.
+            // An abandoned sequence ends in front of the byte that abandoned it, so alone it is not yet whole,
+            // and one read past to its last byte has no final byte to compare.
             if (csi.final == 0) return;
             const again = parseCsi(bytes[0..len]) orelse return error.TestUnexpectedResult;
             try std.testing.expectEqual(len, again.len.raw());

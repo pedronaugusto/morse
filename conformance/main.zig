@@ -2063,6 +2063,8 @@ test "strip leaves what the emulator prints" {
     // modes, a reset, an SOS and a PM, and a C1 control spelled as UTF-8,
     // which this emulator ignores; others read a sequence from it.
     try w.writeAll("\x1b(0q\x1b(B\x1b7x\x1b8\x1b=\x1b>\x1bXsos\x1b\\\x1b^pm\x1b\\a\u{9b}31mb\x07end");
+    // One with a parameter byte behind an intermediate, ignored to its end.
+    try w.writeAll("\x1b[ 1mignored");
     // Controls inside a sequence, which are executed before it is.
     try w.writeAll("\x1b[3\n1mred\x1b[0\r\t;1m bold");
 

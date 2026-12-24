@@ -738,9 +738,12 @@ fn decode(bytes: []const u8, seen: usize, report_key_up: bool, console: *win32.S
 
 /// Where the run of bytes in `first` to `last` that starts at `start` ends.
 ///
-/// A sequence holds each of its runs once, so when the byte at `start` and
-/// the last of the `seen` bytes both belong to this one, so does everything
-/// between them, and none of it is read again.
+/// When the byte at `start` and the last of the `seen` bytes both belong to
+/// the run, so does everything between them, and none of it is read again: a
+/// sequence holds each of its runs once. The one that does not is a `CSI`
+/// with a parameter byte behind an intermediate. There the run takes in what
+/// lies between, which moves no end, and leaves nothing `scanParams` or a
+/// final byte reads as a key.
 fn runEnd(bytes: []const u8, start: usize, seen: usize, first: u8, last: u8) usize {
     var i = start;
     if (start < seen and bytes[start] >= first and bytes[start] <= last and
@@ -1027,6 +1030,9 @@ fn decodeCsi(bytes: []const u8, seen: usize, report_key_up: bool, console: *win3
     }
 
     i = runEnd(bytes, param_end, seen, 0x20, 0x2f);
+    // A parameter byte behind an intermediate has no place in the grammar:
+    // the sequence is none this parser reads, and goes on to its final byte.
+    i = runEnd(bytes, i, seen, 0x20, 0x3f);
     const intermediate_end = i;
 
     if (i >= bytes.len) return .incomplete;
@@ -2131,6 +2137,7 @@ test "the bytes of a sequence already searched for its end are not searched agai
         .{ .head = "\x1bO", .fill = '1', .end = 'P', .tail = "A" },
         .{ .head = "\x1b(", .fill = '(', .end = 'B', .tail = "B" },
         .{ .head = "\x1b[ ", .fill = ' ', .end = 'q', .tail = "q" },
+        .{ .head = "\x1b[ 1", .fill = '1', .end = 'q', .tail = "q" },
     };
     for (cases) |case| {
         var storage: [KeyParser.min_buffer]u8 = undefined;
@@ -2190,11 +2197,30 @@ test "a control string a terminal abandoned does not eat what follows" {
     try std.testing.expectEqual(@as(?Event, null), events.next());
 }
 
+test "a sequence with a parameter byte behind an intermediate is one event, through its last byte" {
+    try expectUnhandled("\x1b[ 1m");
+    try expectUnhandled("\x1b[?997 ;1n");
+    try expectUnhandled("\x1b[2 1$y");
+    try expectUnhandled("\x1b[1 5A");
+
+    // The same a byte at a time, with nothing of it read as typed.
+    const bytes = "\x1b[1 5A";
+    var storage: [KeyParser.min_buffer]u8 = undefined;
+    var parser: KeyParser = .init(&storage);
+    for (bytes[0 .. bytes.len - 1]) |b| {
+        var events = parser.feed(&.{b});
+        try std.testing.expectEqual(@as(?Event, null), events.next());
+    }
+    var last = parser.feed("A");
+    try std.testing.expectEqualStrings(bytes, last.next().?.unhandled);
+}
+
 test "a sequence a control or the next one abandons comes back framed, not as text" {
     const cases = [_]struct { cut: []const u8, next: []const u8, key: Key }{
         .{ .cut = "\x1b[<0;40;1", .next = "\x1b[A", .key = .up },
         .{ .cut = "\x1b[1;5", .next = "\r", .key = .enter },
-        .{ .cut = "\x1b[4 ", .next = "7", .key = .{ .char = '7' } },
+        .{ .cut = "\x1b[4 ", .next = "\r", .key = .enter },
+        .{ .cut = "\x1b[4 7", .next = "\x1b[A", .key = .up },
         .{ .cut = "\x1b[?25", .next = "\u{e9}", .key = .{ .char = 0xe9 } },
         .{ .cut = "\x1b[[", .next = "\x1b[A", .key = .up },
         .{ .cut = "\x1bO5", .next = "\x1b[A", .key = .up },
@@ -3062,7 +3088,9 @@ fn frameCsi(bytes: []const u8) ?usize {
     const parameterised = i != parameter_start;
     if (i < bytes.len and bytes[i] == '$' and !marked and rxvtShiftedKey(bytes[parameter_start..i])) return i + 1;
     const intermediate_start = i;
-    while (i < bytes.len and bytes[i] >= 0x20 and bytes[i] <= 0x2f) : (i += 1) {}
+    // Parameter bytes among the intermediates are out of place, and end
+    // nothing.
+    while (i < bytes.len and bytes[i] >= 0x20 and bytes[i] <= 0x3f) : (i += 1) {}
     if (i == bytes.len) return null;
     const b = bytes[i];
     if (b < 0x40 or b > 0x7e) return i;
@@ -3152,6 +3180,8 @@ const framing_pieces = [_][]const u8{
     "\x1bO",
     "\x1bO\x01",
     "\x1b[<0;40;1",
+    "\x1b[ 1m",
+    "\x1b[4 2",
     "\x1b[1;5\r",
     "\x1b[[\r",
     "\x1bO5\r",

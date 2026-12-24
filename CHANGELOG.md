@@ -48,8 +48,16 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   and serial. Such a key with more than four codepoints of text could be an `Event.overflow` in a buffer of the
   smallest size.
 
+- **`graphics.Frame.gap` and `graphics.Animate.gap` are a `graphics.Gap`**, a duration in milliseconds, where they were
+  an `i32`: `.gap = .fromRaw(48)`. Zero and a negative gap mean what they did.
+- **`Stripper.State.csi_parameter` and `Stripper.State.csi_intermediate` are `Stripper.State.csi`**: what may stand in
+  a control sequence is the same in both.
+
 ### Fixed
 
+- A control sequence with a parameter byte behind an intermediate, such as `CSI SP 1 m`, is ignored through its final
+  byte, as a terminal ignores it, where the rest of it was text: `strip` and `Stripper` take all of it out, `parseCsi`
+  frames all of it with `Csi.final` zero, and `KeyParser` hands it back as one `Event.unhandled`.
 - The documentation comments of `ByteCount` and `Csi` sit on the names they describe.
 - The documentation of `cursorSave`, `scrollRegion` and `itermImageMultipart` says what a terminal does: mode 1049
   saves the cursor over the one `cursorSave` saved, setting a region moves the cursor to the top-left of the screen, and
