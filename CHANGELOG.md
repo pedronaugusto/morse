@@ -100,6 +100,8 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   mostly in green is no longer taken as near it: `rgb(50, 90, 50)` is bright black among xterm's sixteen, not black.
 - A key coming up in win32 input mode is one release whatever the repeat count of its record, where the rest of the count
   arrived as repeats of a key no longer held.
+- The second press of a double click on a Windows console is of the button that clicked, where it was named after the
+  leftmost button held.
 - A keypad digit typed into an Alt composition is reported neither down nor up when `report_key_up` is set; its
   release was reported alone.
 - A control code composed with Alt and the keypad on Windows is the key it names: Alt and 013 is `Key.enter`.

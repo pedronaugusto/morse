@@ -699,9 +699,9 @@ fn mouseEvent(r: MouseRecord, previous_buttons: u16) MouseEvent {
     const buttons: u16 = @truncate(r.button_state);
     const changed = buttons ^ previous_buttons;
     // A button record names the bit that changed, not merely the lowest bit
-    // still down. Motion and double-click records describe the buttons that
-    // are held instead.
-    const reported = if (r.event_flags == 0 and changed != 0) changed else buttons;
+    // still down, and the second press of a double click is a button record.
+    // Motion describes the buttons that are held instead.
+    const reported = if (r.event_flags & MouseRecord.moved == 0 and changed != 0) changed else buttons;
     if (reported & MouseRecord.button_1 != 0) {
         ev.button = .left;
     } else if (reported & MouseRecord.button_3 != 0) {
@@ -912,6 +912,25 @@ test "mouse button transitions name the button that changed" {
     } }).?;
     try std.testing.expectEqual(mouse.Button.right, released.mouse.button);
     try std.testing.expect(!released.mouse.press);
+}
+
+test "a double click names the button that clicked, whichever others are held" {
+    var decoder: Decoder = .{};
+    _ = single(&decoder, .{ .mouse = .{ .button_state = MouseRecord.button_1 } });
+    const twice = single(&decoder, .{ .mouse = .{
+        .button_state = MouseRecord.button_1 | MouseRecord.button_2,
+        .event_flags = MouseRecord.double_click,
+    } }).?;
+    try std.testing.expectEqual(mouse.Button.right, twice.mouse.button);
+    try std.testing.expect(twice.mouse.press);
+
+    // Alone, and with no record before it that says the button was up.
+    const alone = oneRecord(.{ .mouse = .{
+        .button_state = MouseRecord.button_2,
+        .event_flags = MouseRecord.double_click,
+    } }, false).?;
+    try std.testing.expectEqual(mouse.Button.right, alone.mouse.button);
+    try std.testing.expect(alone.mouse.press);
 }
 
 test "a mouse record says when the pointer moved" {
