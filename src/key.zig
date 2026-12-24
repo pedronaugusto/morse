@@ -1148,7 +1148,9 @@ fn win32Event(params: Params, console: *win32.State) ?Win32Report {
         .held => return .held,
         .unknown => return null,
     };
-    return .{ .report = .{ .event = ev, .repeat = @max(repeat, 1) } };
+    // The count says how often a key held down repeated. One that comes up
+    // comes up once, whatever its record says.
+    return .{ .report = .{ .event = ev, .repeat = if (down) @max(repeat, 1) else 1 } };
 }
 
 /// The value event a CSI final names without parameters, or null.
@@ -3782,6 +3784,18 @@ test "win32 input mode drops the key coming up unless it is asked for" {
     try std.testing.expectEqual(Kind.press, both.next().?.key.kind);
     try std.testing.expectEqual(Kind.release, both.next().?.key.kind);
     try std.testing.expectEqual(@as(?Event, null), both.next());
+}
+
+test "win32 input mode reports a key coming up once, whatever its repeat count" {
+    var storage: [KeyParser.min_buffer]u8 = undefined;
+    var parser: KeyParser = .init(&storage);
+    parser.report_key_up = true;
+    var events = parser.feed("\x1b[65;30;97;0;0;3_b");
+    const up = events.next().?.key;
+    try std.testing.expectEqual(Key{ .char = 'a' }, up.key);
+    try std.testing.expectEqual(Kind.release, up.kind);
+    try std.testing.expectEqual(Key{ .char = 'b' }, events.next().?.key.key);
+    try std.testing.expectEqual(@as(?Event, null), events.next());
 }
 
 test "win32 input mode expands a repeat count into that many keys" {
