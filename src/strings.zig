@@ -78,7 +78,7 @@ fn copyControl(dest: []u8, text: []const u8) bool {
 /// A byte in 0x80-0x9f is a C1 control or part of a codepoint, which takes
 /// the bytes around it to tell: text holding one is read again, a codepoint
 /// at a time.
-fn hasControl(text: []const u8) bool {
+pub fn hasControl(text: []const u8) bool {
     return scan(false, &.{}, text);
 }
 

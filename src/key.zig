@@ -44,6 +44,7 @@ const mouse = @import("mouse.zig");
 const query = @import("query.zig");
 const replies = @import("reply.zig");
 const seq = @import("seq.zig");
+const strings = @import("strings.zig");
 const win32 = @import("win32.zig");
 const key_types = @import("key/event.zig");
 const key_encode = @import("key/encode.zig");
@@ -149,12 +150,13 @@ pub const Event = union(enum) {
     /// A run of printable text: what was pasted, or what a fast typist or an
     /// input method produced between one sequence and the next.
     ///
-    /// Valid UTF-8, never empty, and never one codepoint — a single
-    /// printable codepoint is a keypress and arrives as `key`, because that
-    /// is what it is. Two or more in a row are text, and handing back the
-    /// slice is the difference between a megabyte of pasted text costing one
-    /// event and costing a million: a `KeyEvent` is forty-odd bytes built
-    /// per character, against a slice that copies nothing.
+    /// Valid UTF-8 with no control in it, C1 included, never empty, and
+    /// never one codepoint — a single printable codepoint is a keypress and
+    /// arrives as `key`, because that is what it is. Two or more in a row are
+    /// text, and handing back the slice is the difference between a megabyte
+    /// of pasted text costing one event and costing a million: a `KeyEvent`
+    /// is forty-odd bytes built per character, against a slice that copies
+    /// nothing.
     ///
     /// A run is cut wherever the bytes run out, so the same paste may arrive
     /// as several runs and a program that cares about the whole of it must
@@ -756,9 +758,9 @@ fn runEnd(bytes: []const u8, start: usize, seen: usize, first: u8, last: u8) usi
 /// what is there is a single codepoint, a control code, or neither.
 ///
 /// The run stops at the first byte that is not printable text -- a control
-/// code, `DEL`, an `ESC`, a byte that is not valid UTF-8 -- and at a
-/// codepoint the bytes do not hold the whole of, which is left for the read
-/// that completes it.
+/// code, `DEL` and the C1 range among them, or a byte that is not valid
+/// UTF-8 -- and at a codepoint the bytes do not hold the whole of, which is
+/// left for the read that completes it.
 fn decodeRun(bytes: []const u8) Decoded {
     var len: usize = 0;
     var codepoints: usize = 0;
@@ -770,12 +772,10 @@ fn decodeRun(bytes: []const u8) Decoded {
             codepoints += 1;
             continue;
         }
-        // glint-ignore: Z026 -- a byte that starts no UTF-8 sequence ends the run, as the doc comment says
-        const n = std.unicode.utf8ByteSequenceLength(b) catch break;
-        if (len + n > bytes.len) break;
-        // glint-ignore: Z026 -- bytes that are not valid UTF-8 end the run, as the doc comment says
-        _ = utf8.decode(bytes[len..][0..n]) catch break;
-        len += n;
+        switch (utf8.codepoint(bytes[len..])) {
+            .text => |n| len += n,
+            .control, .invalid, .partial => break,
+        }
         codepoints += 1;
     }
     // One codepoint is a keypress, and so is anything that is not text at
@@ -831,7 +831,8 @@ fn decodeUtf8(bytes: []const u8, mods: Modifiers, prefix: usize) Decoded {
 /// Records the bytes a key produced, when it produced any.
 ///
 /// A key held with anything but shift produced a control code rather than
-/// text, and a control code is not what the user meant to type.
+/// text, and a control code, C1 included, is not what the user meant to
+/// type.
 pub const setText = @import("key/event.zig").setText;
 
 /// Reads a sequence introduced by `ESC`, which is every sequence there is —
@@ -1325,6 +1326,7 @@ fn applyModifiers(ev: *KeyEvent, params: Params, index: usize) bool {
 ///
 /// Text past `KeyEvent.text_capacity` is dropped at a codepoint boundary
 /// rather than cutting one in half, so `KeyEvent.text` is always valid UTF-8.
+/// The protocol has no control codes in it, and one that is there is left out.
 fn fillText(ev: *KeyEvent, params: Params) bool {
     var fields = std.mem.splitScalar(u8, params.text, ':');
     while (fields.next()) |field| {
@@ -1333,6 +1335,7 @@ fn fillText(ev: *KeyEvent, params: Params) bool {
         const cp = codepoint(scan.value) orelse return false;
         var scratch: [4]u8 = undefined;
         const n = std.unicode.utf8Encode(cp, &scratch) catch return false;
+        if (strings.hasControl(scratch[0..n])) continue;
         if (@as(usize, ev.text_len) + n > KeyEvent.text_capacity) break;
         @memcpy(ev.text_buffer[ev.text_len..][0..n], scratch[0..n]);
         ev.text_len += @intCast(n);
@@ -1933,6 +1936,17 @@ test "kitty alternate keys arrive beside the key itself" {
     try std.testing.expectEqual(@as(?u21, 'a'), ev.base);
     try std.testing.expect(ev.mods.shift);
     try std.testing.expectEqualStrings("A", ev.text());
+}
+
+test "a C1 control is a key with no text, in a run and in associated text" {
+    var storage: [KeyParser.min_buffer]u8 = undefined;
+    var parser: KeyParser = .init(&storage);
+    var events = parser.feed("ab\u{9b}2J\x1b[97;;97:155:27:98u");
+    try std.testing.expectEqualStrings("ab", events.next().?.text);
+    try std.testing.expectEqualDeep(Event{ .key = .{ .key = .{ .char = 0x9b } } }, events.next().?);
+    try std.testing.expectEqualStrings("2J", events.next().?.text);
+    try std.testing.expectEqualStrings("ab", events.next().?.key.text());
+    try std.testing.expectEqual(@as(?Event, null), events.next());
 }
 
 test "kitty associated text carries every codepoint it names" {
@@ -2800,6 +2814,7 @@ fn checkEvent(event: Event, storage: []const u8) !void {
         .key => |ev| {
             try std.testing.expect(ev.text_len <= KeyEvent.text_capacity);
             try std.testing.expect(std.unicode.utf8ValidateSlice(ev.text()));
+            try strings.checkText(ev.text());
             if (ev.shifted) |cp| try std.testing.expect(cp <= 0x10ffff);
             if (ev.base) |cp| try std.testing.expect(cp <= 0x10ffff);
         },
@@ -2809,9 +2824,10 @@ fn checkEvent(event: Event, storage: []const u8) !void {
         },
         .text => |run| {
             // Valid UTF-8 of more than one codepoint -- one is a key, not a
-            // run.
+            // run -- and none of them a control.
             try std.testing.expect(run.len >= 2);
             try std.testing.expect(std.unicode.utf8ValidateSlice(run));
+            try strings.checkText(run);
             try expectBorrowed(run, storage);
         },
         else => {},
@@ -2875,6 +2891,7 @@ test "fuzz KeyParser" {
         "\x1b[200~a much longer pasted run\x1b[201~",
         "text\x01text\x7ftext",
         "\u{4e2d}\u{6587}\u{1f642}ab",
+        "ab\u{9b}cd\x1b[97;;97:155u",
     };
     const property = struct {
         fn holds(bytes: []const u8, first: usize, second: usize) !void {
@@ -3215,6 +3232,7 @@ const framing_pieces = [_][]const u8{
     "a",
     "hello",
     "\xc3\xa9",
+    "\xc2\x9b",
     "\xf0\x9f\x99\x82",
     "\x7f",
     "\r",

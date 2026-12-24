@@ -1,6 +1,7 @@
 //! Keys and their text, shared by stream and console decoders.
 const std = @import("std");
 const utf8 = @import("../utf8.zig");
+const strings = @import("../strings.zig");
 const aegis = @import("aegis");
 
 /// A key, either the codepoint it stands for or the name it goes by.
@@ -272,7 +273,8 @@ pub const KeyEvent = struct {
     /// a Dvorak layout stays where the fingers are.
     base: ?u21 = null,
 
-    /// The text this keypress produced, as UTF-8, or an empty slice.
+    /// The text this keypress produced, as UTF-8, or an empty slice. No
+    /// control is text: neither C0 and DEL nor the C1 range.
     ///
     /// Set from the bytes themselves when the key arrived as plain input, and
     /// from the protocol's associated-text parameter when the terminal was
@@ -552,18 +554,15 @@ comptime {
 /// Records the bytes a key produced, when it produced any.
 ///
 /// A key held with anything but shift produced a control code rather than
-/// text, and a control code is not what the user meant to type.
+/// text, and a control code, C1 included, is not what the user meant to
+/// type.
 pub fn setText(ev: *KeyEvent, bytes: []const u8) void {
-    switch (ev.key) {
-        .char => |cp| if (cp >= 0x20 and cp != 0x7f) {
-            const m = ev.mods;
-            if (m.ctrl or m.alt or m.super or m.hyper or m.meta) return;
-            if (bytes.len > KeyEvent.text_capacity) return;
-            @memcpy(ev.text_buffer[0..bytes.len], bytes);
-            ev.text_len = @intCast(bytes.len);
-        },
-        else => {},
-    }
+    if (ev.key != .char) return;
+    const m = ev.mods;
+    if (m.ctrl or m.alt or m.super or m.hyper or m.meta) return;
+    if (bytes.len > KeyEvent.text_capacity or strings.hasControl(bytes)) return;
+    @memcpy(ev.text_buffer[0..bytes.len], bytes);
+    ev.text_len = @intCast(bytes.len);
 }
 
 /// The codepoint `bytes` begin with, or null when they do not begin with
@@ -595,6 +594,10 @@ test "typed is the key a cluster types, carrying the cluster as its text" {
     const flag = KeyEvent.typed("\u{1f1f5}\u{1f1f9}", .{});
     try std.testing.expectEqual(Key{ .char = 0x1f1f5 }, flag.key);
     try std.testing.expectEqualStrings("\u{1f1f5}\u{1f1f9}", flag.text());
+
+    for ([_][]const u8{ "\x01", "a\n", "\u{9b}", "a\u{9b}" }) |cluster| {
+        try std.testing.expectEqualStrings("", KeyEvent.typed(cluster, .{}).text());
+    }
 
     const shifted = KeyEvent.typed("A", .{ .shift = true });
     try std.testing.expectEqualStrings("A", shifted.text());

@@ -68,6 +68,9 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - A sequence `KeyParser` reads that another one or a control cuts comes back as `Event.unhandled` up to that byte,
   where all of it after the `ESC` arrived as typed text; one too long for the buffer ends its `Event.overflow` there
   too, and the sequence that cut it is read.
+- `Event.text` and `KeyEvent.text` hold no C1 control, as they hold no C0 control or DEL: `KeyParser` ends a run of
+  text at one, which arrives as a key with no text, and leaves a control out of a kitty key's associated text;
+  `KeyEvent.typed` gives a cluster with one no text.
 - `KeyParser` reads a control behind a bare `CSI M` as itself, where it took the bytes as a mouse report: a mouse button
   is never one. `CSI M` pasted in front of the end of the paste no longer hides that the paste ended.
 - A UTF-8 lead byte `KeyParser` cannot finish with the bytes behind it is dropped at once: those bytes, a lone `ESC`
