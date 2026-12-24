@@ -92,8 +92,8 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - `parseTextSize` ignores a key it does not know whatever its number, where one past 255 lost the text.
 - A pointer that moves with no button held is `press` true and `motion` true in the X10 and rxvt reports and the
   Windows console records too, as in the SGR report, where they called every such move a release.
-- `encodeKey` writes shift and a letter as its capital under the kitty flags that keep the legacy form, when the event
-  carries neither text nor a shifted form.
+- `encodeKey` writes shift and a letter as its capital under the kitty flags that keep the legacy form, with alt held
+  or without, when the event carries neither text nor a shifted form: alt, shift and `a` is `ESC A`.
 - `encodeKey` keeps the modifiers held with a keypad key outside application mode, writing the key it stands for:
   alt and keypad 7 is `ESC 7`, control and keypad enter is control and enter.
 - `Color.fit` weighs green as the redmean formula does, twice what it did, so a colour that differs from an entry

@@ -411,24 +411,26 @@ fn isLegacyAscii(cp: u21) bool {
 
 /// Kitty's `encode_printable_ascii_key_legacy`: an ASCII key with shift,
 /// alt, control or both of the last two, as the legacy forms spell it.
-/// False for a combination they have no spelling for. Shift and a letter
-/// with no shifted form given type its capital, as in the legacy encoding.
+/// False for a combination they have no spelling for. A letter's shifted
+/// form, when none is given, is its capital, as in the legacy encoding.
 fn printableAsciiLegacy(w: anytype, cp: u21, shifted: ?u21, all_mods: u8) !bool {
     const shift: u8 = 1;
     const alt: u8 = 2;
     const ctrl: u8 = 4;
     var mods = all_mods;
     var wide = cp;
-    if (mods & shift != 0) {
-        if (shifted) |s| if (s != cp and (mods & ctrl == 0 or cp < 'a' or cp > 'z')) {
-            wide = s;
+    const letter = cp >= 'a' and cp <= 'z';
+    if (mods & shift != 0 and (mods & ctrl == 0 or !letter)) {
+        const typed = shifted orelse if (letter) cp - 0x20 else cp;
+        if (typed != cp) {
+            wide = typed;
             mods &= ~shift;
-        };
+        }
     }
     if (wide >= 0x80) return false;
     const key: u8 = @intCast(wide);
     if (all_mods == shift) {
-        try w.writeByte(if (shifted == null) std.ascii.toUpper(key) else key);
+        try w.writeByte(key);
     } else if (mods == alt) {
         try w.writeAll(&.{ seq.esc, key });
     } else if (mods == ctrl) {
@@ -817,6 +819,7 @@ test "shift and a letter type its capital under every flag that keeps the legacy
         const enc = kittyFlags(bits);
         try expectKey("A", charKey('a', shift_held), enc);
         try expectKey("Z", charKey('z', shift_held), enc);
+        try expectKey("\x1bA", charKey('a', .{ .alt = true, .shift = true }), enc);
         try expectKey("1", charKey('1', shift_held), enc);
         try expectKey("a", charKey('a', .{}), enc);
     }
