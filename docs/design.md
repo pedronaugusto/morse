@@ -1,8 +1,7 @@
 # Architecture
 
 Morse writes terminal sequences and parses terminal input. The consumer module
-uses Zig, its standard library and aegis scalar types: it owns no terminal, executor or event
-loop. Writers take caller-owned `std.Io.Writer` storage, and stream parsers retain
+uses Zig, its standard library and aegis: it owns no terminal, executor or event loop. Writers take caller-owned `std.Io.Writer` storage, and stream parsers retain
 partial input in caller-owned buffers. `ci/layers.zig` declares the production
 module boundaries. Examples, conformance, test support and measurement belong to
 the checkout and are excluded from the fetched consumer's dependency graph.
@@ -26,10 +25,10 @@ layer graph still points downward, and aegis closes on std.
 Borrowed input stays a slice with the caller's lifetime; wrapping it cannot
 make storage immutable or extend that lifetime. Parsers validate syntax and
 u32 overflow before importing scalar identities. The small graphics-reply
-grammar is inline so callers use only the typed result fields they need; the
-validated scalar scan remains unchanged. Their bounded inner indices,
-base64 chunks and numeric wire encoders extract raw values only within one
-validated byte domain or at a fixed wire field, with no mixed-domain arithmetic. No terminal ownership or future protocol state is introduced.
+grammar is inline so callers use only the typed result fields they need.
+Bounded inner indices, base64 chunks and numeric wire encoders extract raw
+values only within one validated byte domain or at a fixed wire field, with no
+mixed-domain arithmetic.
 
 `ci/preflight.json` sets glint's A004 (ID, unit and integer contracts) to gate across
 production, tests, benchmarks, examples, conformance and build/CI code, and Z026 (a
@@ -58,8 +57,12 @@ its wire key, so the gate holds with no suppression at those sites.
 - SGR cost writers discard output without errors. Their counts fit the declared
   maximum sequence size, which also bounds the scratch used for style diffs.
 - Escape framing starts on ESC and returns either an incomplete frame or a
-  positive prefix length. CSI parameter/intermediate transitions and control
-  string terminators are separate grammar states.
+  positive prefix length. The grammar has no place for a parameter byte behind
+  an intermediate; a control sequence with one is framed through its final byte
+  and read by nothing, as a terminal ignores it.
+- What `Event.text`, `KeyEvent.text` and the text a writer takes hold is the
+  same: no C0 control, no DEL and no C1 control, a codepoint the end of the
+  text cuts being none.
 - Writers and their cost functions share the same spelling; existing byte,
   round-trip, split-input and fuzz tests check their relationship. Packed
   mouse modes hold two 16-bit settings in 32 bits.
@@ -67,21 +70,21 @@ its wire key, so the gate holds with no suppression at those sites.
 ## Measurement
 
 `bench/budgets.zig` owns terminal workload data, names and callbacks only.
-The benchmark imports callback selects morse's pinned shakedown module explicitly.
 `shakedown.bench` owns the monotonic clock, warmup, calibration, bounded batches,
 samples, statistics, JSONL and comparison. Preflight's `Config.bench` owns
-ReleaseFast builds, provenance, local smoke execution and interleaved A/B
-processes. Hosted CI compiles benchmarks without timing gates. No benchmark
-implementation is copied into morse and no source is patched during builds.
+ReleaseFast builds, provenance, local smoke execution, interleaved A/B
+processes and the shakedown module the workloads import. `benchImports` gives
+them morse in the mode the benchmark builds in. Hosted CI compiles benchmarks
+without timing gates.
 
 Allocation, input construction and exact byte checks precede measurement.
 Callbacks reuse buffers and perform complete workload iterations: a style pair,
 a cursor move, four integer encodings, one image or a whole input stream. Parser
 callbacks initialize their small state for each stream, so repeated samples
 start with the same state; that initialization is included in the shared timed
-callback. Reads and storage sizes match the previous workload grid. Assertions
-about decoded events run before timing. Samples for input rows divide by bytes,
-not events, so batching of text does not change their denominator.
+callback. Assertions about decoded events run before timing. Samples for input
+rows divide by bytes, not events, so batching of text does not change their
+denominator.
 
 Smoke selects a 32×32 RGBA image and 4 KiB streams; measurement selects 512×512
 RGBA, 1 MiB mixed input and 128 KiB grid streams. Mixed input ends on whole
@@ -89,7 +92,6 @@ protocol pieces. Byte budgets, allocation bounds and cross-buffer event
 compatibility remain count-based tests in `src/testing/work_test.zig`.
 
 The formatter is a separate workload with the same four moves. Throughput and
-sample summaries come from shakedown. Timing ceilings and derived ratio rows
-are removed: neither noisy timings nor comparisons decide correctness. The
-shared A/B command requires both revisions to support its public JSONL and
-row-selection contract; it does not rewrite an earlier runner.
+sample summaries come from shakedown. No timing decides correctness, so no row
+has a ceiling. The shared A/B command requires both revisions to write its
+JSONL and select rows by name.

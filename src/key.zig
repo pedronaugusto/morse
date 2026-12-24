@@ -2,13 +2,13 @@
 //! back into the key.
 //!
 //! This is where the byte stream's partial sequences are held between calls,
-//! in a buffer the caller owns. It has to: a key arrives as up to a
-//! few dozen bytes and a read can end anywhere, so something has to remember
+//! in a buffer the caller owns. It has to: a key arrives as up to about a
+//! hundred bytes and a read can end anywhere, so something has to remember
 //! half a sequence until the rest of it arrives. `KeyParser` is that
-//! something. `win32.Decoder` separately holds the state of console records
+//! something. `console.Decoder` separately holds the state of console records
 //! that arrive through the Windows record interface rather than this stream.
 //!
-//! Four keyboard protocols reach a program through the same byte stream and
+//! Five keyboard protocols reach a program through the same byte stream and
 //! `KeyParser` reads all of them:
 //!
 //! - the kitty keyboard protocol, at every flag level — `CSI u` with the
@@ -17,6 +17,8 @@
 //!   `CSI n ~` function keys, and modifiers as a `;2` to `;8` parameter;
 //! - xterm's `modifyOtherKeys`, which spells a modified key as
 //!   `CSI 27 ; modifiers ; codepoint ~`;
+//! - win32 input mode, which sends a console's key records as
+//!   `CSI Vk ; Sc ; Uc ; Kd ; Cs ; Rc _`;
 //! - and plain text, which is just UTF-8 with the C0 controls standing for
 //!   the keys they have always stood for.
 //!

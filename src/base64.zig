@@ -1,15 +1,16 @@
 //! Padded standard base64, in the one shape this package needs it: encoded
 //! straight into a writer, and decoded into a buffer the caller owns.
 //!
-//! Two sequences carry base64 payloads — the OSC 52 clipboard and the kitty
-//! graphics transmit — and they carry a lot of it: a clipboard is as long as
-//! whatever the user copied and an image is a megabyte. So the encoder writes
+//! Three sequences carry base64 payloads — the OSC 52 clipboard, the kitty
+//! graphics transmit and iTerm2's inline file — and they carry a lot of it: a
+//! clipboard is as long as whatever the user copied and an image is a
+//! megabyte. So the encoder writes
 //! into the writer's own buffer, and the decoder writes into memory the
 //! caller already had.
 //!
 //! Nothing here is re-exported by `morse.zig`. A caller who wants base64 has
-//! it in the standard library; this exists so the two sequences above spell
-//! it once between them.
+//! it in the standard library; this exists so the sequences above spell it
+//! once between them.
 
 const std = @import("std");
 const aegis = @import("aegis");

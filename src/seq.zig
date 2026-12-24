@@ -34,8 +34,8 @@ pub const csi = "\x1b[";
 pub const osc = "\x1b]";
 
 /// `DCS`, the device control string introducer, spelled `ESC P`. This package
-/// writes one DCS -- the XTGETTCAP query -- and reads two, that query's reply
-/// and the XTVERSION one.
+/// writes two -- a sixel image and the XTGETTCAP query -- and reads two, that
+/// query's reply and the XTVERSION one.
 pub const dcs = "\x1bP";
 
 /// `APC`, the application program command introducer, spelled `ESC _`. The
