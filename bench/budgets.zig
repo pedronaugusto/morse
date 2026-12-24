@@ -153,7 +153,7 @@ pub const Context = struct {
     }
 
     pub fn styleDiff(context: *Context, units: u64) WorkloadError!void {
-        for (0..units) |_| {
+        for (0..@intCast(units)) |_| {
             var out: Writer = .fixed(&context.buffer);
             try morse.diffStyle(&out, lit, plain);
             try morse.diffStyle(&out, plain, lit);
@@ -162,7 +162,7 @@ pub const Context = struct {
     }
 
     pub fn cursorMove(context: *Context, units: u64) WorkloadError!void {
-        for (0..units) |_| {
+        for (0..@intCast(units)) |_| {
             var out: Writer = .fixed(context.buffer[0..32]);
             try morse.cursorTo(&out, .{ .row = 200, .col = 300 });
             std.mem.doNotOptimizeAway(out.buffered().len);
@@ -170,7 +170,7 @@ pub const Context = struct {
     }
 
     pub fn encoder(context: *Context, units: u64) WorkloadError!void {
-        for (0..units) |_| {
+        for (0..@intCast(units)) |_| {
             var out: Writer = .fixed(context.buffer[0..32]);
             var i: usize = 0;
             while (i < context.numbers.len) : (i += 2) {
@@ -182,7 +182,7 @@ pub const Context = struct {
     }
 
     pub fn formatter(context: *Context, units: u64) WorkloadError!void {
-        for (0..units) |_| {
+        for (0..@intCast(units)) |_| {
             var out: Writer = .fixed(context.buffer[0..32]);
             var i: usize = 0;
             while (i < context.numbers.len) : (i += 2) {
@@ -194,7 +194,7 @@ pub const Context = struct {
     }
 
     pub fn transmit(context: *Context, units: u64) WorkloadError!void {
-        for (0..units) |_| {
+        for (0..@intCast(units)) |_| {
             var out: Writer = .fixed(context.sink);
             try morse.graphics.transmit(&out, context.command, context.pixels);
             std.mem.doNotOptimizeAway(out.buffered().len);
@@ -203,7 +203,7 @@ pub const Context = struct {
 
     pub fn decode(context: *Context, units: u64) WorkloadError!void {
         if (units % context.mixed.len != 0) return error.PartialInput;
-        for (0..units / context.mixed.len) |_| std.mem.doNotOptimizeAway(context.decodeOne());
+        for (0..@intCast(units / context.mixed.len)) |_| std.mem.doNotOptimizeAway(context.decodeOne());
     }
 
     fn decodeOne(context: *Context) struct { events: usize, keys: usize, pending: usize } {
@@ -225,7 +225,7 @@ pub const Context = struct {
 
     pub fn grid(context: *Context, units: u64) WorkloadError!void {
         if (units % context.stream.len != 0) return error.PartialInput;
-        for (0..units / context.stream.len) |_| {
+        for (0..@intCast(units / context.stream.len)) |_| {
             var parser: morse.KeyParser = .init(context.storage[0..context.buffer_size]);
             var offset: usize = 0;
             while (offset < context.stream.len) {
