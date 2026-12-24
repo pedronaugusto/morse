@@ -29,6 +29,7 @@
 
 const std = @import("std");
 const aegis = @import("aegis");
+const framing = @import("framing.zig");
 const seq = @import("seq.zig");
 
 const Writer = std.Io.Writer;
@@ -836,7 +837,8 @@ pub const cost = struct {
 /// `38;2;r;g;b`, `38:2:r:g:b` and `38:2::r:g:b`, for all three of `38`, `48`
 /// and `58`; an extended colour cut short or out of range changes nothing
 /// and takes the fields it had. A code this package does not know is passed
-/// over.
+/// over. A C0 control or `DEL` among them, which `Csi.params` keeps where it
+/// stood, is read past.
 pub fn applySgr(style: *Style, params: []const u8) void {
     var fields = std.mem.splitScalar(u8, params, ';');
     while (fields.next()) |field| {
@@ -897,9 +899,7 @@ fn applyCode(style: *Style, code: u32) void {
 /// A parameter as SGR reads it: digits, or nothing, which is zero. Null for
 /// anything else, and for a number too large to be a code.
 fn sgrNumber(field: []const u8) ?u32 {
-    if (field.len == 0) return 0;
-    const scanned = seq.scanInt(u32, field) orelse return null;
-    return if (scanned.len == field.len) scanned.value else null;
+    return framing.fieldNumber(field, 0);
 }
 
 /// The same, for a value that has to fit in a byte: a channel or an index.
@@ -2405,6 +2405,26 @@ test "applySgr reads an empty list and an empty parameter as a reset" {
     got = on;
     applySgr(&got, "3;;9");
     try std.testing.expectEqual(Style{ .strikethrough = true }, got);
+}
+
+test "applySgr reads the parameters parseCsi frames, past a control among them" {
+    const cases = [_]struct { sequence: []const u8, from: Style = .{}, want: Style }{
+        .{ .sequence = "\x1b[3\n1m", .want = .{ .fg = .ansi(.red) } },
+        .{ .sequence = "\x1b[0\nm", .from = .{ .bold = true }, .want = .{} },
+        .{ .sequence = "\x1b[0\x7fm", .from = .{ .bold = true }, .want = .{} },
+        .{ .sequence = "\x1b[\r\nm", .from = .{ .bold = true }, .want = .{} },
+        .{ .sequence = "\x1b[8\x7fm", .want = .{ .hidden = true } },
+        .{ .sequence = "\x1b[38;5\n;1m", .want = .{ .fg = .palette(1) } },
+        .{ .sequence = "\x1b[48:\t2:1:2\r:3m", .want = .{ .bg = .rgb(1, 2, 3) } },
+        .{ .sequence = "\x1b[4:\n3m", .want = .{ .underline = .curly } },
+    };
+    for (cases) |case| {
+        const csi = framing.parseCsi(case.sequence).?;
+        try std.testing.expectEqual(@as(u8, 'm'), csi.final);
+        var got = case.from;
+        applySgr(&got, csi.params);
+        try std.testing.expectEqual(case.want, got);
+    }
 }
 
 test "applySgr passes over what it does not know and what does not fit" {

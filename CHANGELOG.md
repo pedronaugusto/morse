@@ -16,7 +16,8 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   `parseClipboardReply` and `KeyParser` read it.
 - **A `Csi` may hold C0 controls**, where a terminal goes on with a sequence past one: they stay in `params` and
   `intermediates`, `param` reads past them, `controls` gives them in order, and `body` is all of what the sequence
-  carries. `parseCsi` returns null for a sequence that has not ended behind one, where it called the sequence abandoned.
+  carries. `applySgr` reads past them too. `parseCsi` returns null for a sequence that has not ended behind one, where
+  it called the sequence abandoned.
 - **The Windows console names are in `morse.console`**, without the prefix the namespace says: `ConsoleKeyRecord` is
   `console.KeyRecord`, `ConsoleMouseRecord` `console.MouseRecord`, `ConsoleSizeRecord` `console.SizeRecord`,
   `ConsoleRecord` `console.Record`, `ConsoleEvent` `console.Event`, `ConsoleEvents` `console.Events`, `ConsoleDecoder`

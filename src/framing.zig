@@ -61,15 +61,7 @@ pub const Csi = struct {
         var fields = std.mem.splitScalar(u8, c.params, ';');
         var at: usize = 0;
         while (fields.next()) |field| : (at += 1) {
-            if (at != index) continue;
-            var value: ?u32 = null;
-            for (std.mem.sliceTo(field, ':')) |b| {
-                if (standsInside(b)) continue;
-                if (b < '0' or b > '9') return null;
-                const scaled = aegis.int.Checked(u32).init(value orelse 0).mul(10) catch return null;
-                value = (scaled.add(@as(u32, b - '0')) catch return null).raw();
-            }
-            return value;
+            if (at == index) return fieldNumber(std.mem.sliceTo(field, ':'), null);
         }
         return null;
     }
@@ -96,6 +88,22 @@ pub const Csi = struct {
         }
     };
 };
+
+/// The number one field of a control sequence's parameters spells, the bytes
+/// between two separators, read past a control that stands among its digits.
+///
+/// `empty` for a field that holds no digit and nothing but such controls.
+/// Null for one that is not a number, or not one that fits in a `u32`.
+pub fn fieldNumber(field: []const u8, empty: ?u32) ?u32 {
+    var value: ?u32 = null;
+    for (field) |b| {
+        if (standsInside(b)) continue;
+        if (b < '0' or b > '9') return null;
+        const scaled = aegis.int.Checked(u32).init(value orelse 0).mul(10) catch return null;
+        value = (scaled.add(@as(u32, b - '0')) catch return null).raw();
+    }
+    return value orelse empty;
+}
 
 /// Whether `b` inside a control sequence or a short escape leaves it open: a
 /// C0 control, which a terminal executes where it stands, or `DEL`, which it
