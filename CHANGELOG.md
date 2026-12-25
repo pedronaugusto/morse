@@ -23,9 +23,9 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   `ConsoleRecord` `console.Record`, `ConsoleEvent` `console.Event`, `ConsoleEvents` `console.Events`, `ConsoleDecoder`
   `console.Decoder`, `ConsoleState` `console.State`, `ConsoleKey` `console.Key`, and `ControlKeyState`
   `console.ControlKeyState`. Signatures are the same, and fields but for a new one, `console.State.composing_digits`;
-  what they read otherwise than before is under Fixed.
+  what they read otherwise than before is under Fixed. The private `KeyParser.console` is a `console.State`.
 - **The kitty graphics names are in `morse.graphics`**, without what the namespace says. Signatures, error sets and the
-  bytes are the same, and fields but for the two gaps below.
+  bytes are the same, and fields but for the two gaps below. `Reply.graphics` holds a `graphics.Response`.
   - `parseGraphicsResponse` is `graphics.parse`, `transmitImage` `graphics.transmit`, `placeImage` `graphics.place`,
     `deleteImage` `graphics.delete`, `queryGraphics` `graphics.query`, `animateImage` `graphics.animate`,
     `composeFrames` `graphics.compose`, and `transmitFrame` `graphics.transmitFrame`.
@@ -51,9 +51,10 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - **`graphics.Frame.gap` and `graphics.Animate.gap` are a `graphics.Gap`**, a duration in milliseconds, where they were
   an `i32`: `.gap = .fromRaw(48)`. Zero and a negative gap mean what they did.
 - **`Stripper.State.csi_parameter` and `Stripper.State.csi_intermediate` are `Stripper.State.csi`**: what may stand in
-  a control sequence is the same in both.
+  a control sequence is the same in both. A `switch` over a `Stripper.State` that names every tag names this one.
 - **`KeyParser.Skipping.sequence` is `KeyParser.Skipping.csi`, `KeyParser.Skipping.ss3` and
-  `KeyParser.Skipping.escape`**, which end at different bytes.
+  `KeyParser.Skipping.escape`**, which end at different bytes: a `switch` over a `KeyParser.Skipping` that names every
+  tag names these.
 
 ### Fixed
 
