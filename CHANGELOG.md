@@ -33,6 +33,10 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
     `GraphicsQuiet` `graphics.Quiet`, `GraphicsBytes` `graphics.Bytes`, `GraphicsImage` `graphics.Image`,
     `GraphicsRect` `graphics.Rect`, `GraphicsAction` `graphics.Action`, `GraphicsColor` `graphics.Color`, and
     `GraphicsCompose` `graphics.Blend` (`graphics.Compose` is the command).
+  - The fields that hold them name them so, and take the same values: `Transmit.action`, `Transmit.format`,
+    `Transmit.medium`, `Transmit.image`, `Transmit.quiet`, `Place.image`, `Place.quiet`, `Placement.source`,
+    `DeleteTarget.frames`, `Delete.quiet`, `Frame.background`, `Frame.compose`, `Frame.format`, `Frame.medium`,
+    `Frame.quiet`, `Animate.quiet`, `Compose.compose` and `Compose.quiet`.
   - `graphics_chunk_bytes` is `graphics.chunk_bytes`, `graphics_chunk_base64_max` `graphics.chunk_base64_max`,
     `graphics_placeholder` `graphics.placeholder`, and `graphics_placeholder_max` `graphics.placeholder_max`.
   - The same name inside: `ImageId`, `QueryImageId`, `ImageNumber`, `PlacementId`, `Pixels`, `Cells`, `CellOffset`,
@@ -48,7 +52,7 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   the longest sequence of a kitty key whose text a `KeyEvent` holds whole, with its alternates, modifiers, event type
   and serial. Such a key with more than four codepoints of text could be an `Event.overflow` in a buffer of the
   smallest size.
-- **`graphics.Frame.gap` and `graphics.Animate.gap` are a `graphics.Gap`**, a duration in milliseconds, where they were
+- **`Frame.gap` and `Animate.gap`, of `morse.graphics`, are a `graphics.Gap`**, a duration in milliseconds, where they were
   an `i32`: `.gap = .fromRaw(48)`. Zero and a negative gap mean what they did.
 - **`Stripper.State.csi_parameter` and `Stripper.State.csi_intermediate` are `Stripper.State.csi`**: what may stand in
   a control sequence is the same in both. A `switch` over a `Stripper.State` that names every tag names this one.
