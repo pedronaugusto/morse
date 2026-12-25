@@ -6,6 +6,8 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+## [0.10.0] - 2026-12-25
+
 ### Breaking
 
 - **`checkText` and the writers that take text refuse C1 controls**, U+0080 to U+009F in UTF-8 and as a lone byte, as
@@ -59,6 +61,10 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - **`KeyParser.Skipping.sequence` is `KeyParser.Skipping.csi`, `KeyParser.Skipping.ss3` and
   `KeyParser.Skipping.escape`**, which end at different bytes: a `switch` over a `KeyParser.Skipping` that names every
   tag names these.
+
+### Changed
+
+- Pins aegis 0.6.0.
 
 ### Fixed
 
