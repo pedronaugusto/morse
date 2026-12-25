@@ -598,7 +598,6 @@ pub const Events = struct {
                 .skip => |n| {
                     p.start += n;
                     p.seen = 0;
-                    continue;
                 },
                 .incomplete => {
                     p.seen = p.end - p.start - 1;
@@ -3455,7 +3454,7 @@ test "a control behind a bare CSI M is no button, and is read as itself" {
             var storage: [KeyParser.min_buffer]u8 = undefined;
             var parser: KeyParser = .init(&storage);
             var input: [16]u8 = undefined;
-            const bytes = try std.fmt.bufPrint(&input, "\x1b[M{s}", .{case.next});
+            const bytes = try std.mem.print(&input, "\x1b[M{s}", .{case.next});
             var fed: usize = 0;
             if (split) {
                 fed = 3;
@@ -3473,7 +3472,7 @@ test "a control behind a bare CSI M is no button, and is read as itself" {
 test "a CSI M that was pasted is no mouse report, and hides no end of the paste" {
     for ([_][]const u8{ "", " ", " !", " \r" }) |behind| {
         var input: [40]u8 = undefined;
-        const bytes = try std.fmt.bufPrint(&input, "\x1b[200~x\x1b[M{s}\x1b[201~\x1b[M\x20\x41\x41", .{behind});
+        const bytes = try std.mem.print(&input, "\x1b[200~x\x1b[M{s}\x1b[201~\x1b[M\x20\x41\x41", .{behind});
         for (0..bytes.len) |cut| {
             var storage: [KeyParser.min_buffer]u8 = undefined;
             var parser: KeyParser = .init(&storage);

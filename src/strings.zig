@@ -185,7 +185,7 @@ pub fn printable(out: []u8, text: []const u8) PrintableError![]u8 {
         // Read before it is written over: in place, `n` never passes `i`.
         const unit: Unit = .first(text[i..]);
         if (!unit.control) {
-            std.mem.copyForwards(u8, out[n..][0..unit.len], text[i..][0..unit.len]);
+            @memmove(out[n..][0..unit.len], text[i..][0..unit.len]);
             n += unit.len;
         }
         i += unit.len;
