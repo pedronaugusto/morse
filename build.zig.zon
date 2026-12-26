@@ -1,7 +1,7 @@
 .{
     .name = .morse,
     .version = "0.10.0",
-    .minimum_zig_version = "0.17.0",
+    .minimum_zig_version = "0.17.1",
     .fingerprint = 0xaa7aa068a1c6a938,
     .paths = .{
         "build.zig",

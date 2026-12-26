@@ -6,7 +6,7 @@ input split across reads.
 
 ## Install
 
-Requires Zig 0.17.0. Fetch with `zig fetch --save
+Requires Zig 0.17.1. Fetch with `zig fetch --save
 git+https://github.com/pedronaugusto/morse`, then obtain the `morse` module through
 `b.dependency` and add it to your executable's imports. Forward your target and optimize
 settings.
@@ -125,7 +125,7 @@ caller supplies deadlines because a terminal need not answer.
 
 ## Built with
 
-- [Zig](https://ziglang.org) 0.17.0 and its standard library.
+- [Zig](https://ziglang.org) 0.17.1 and its standard library.
 - [aegis](https://github.com/pedronaugusto/aegis), for units, checked integers and
   assertions: the one package the module imports. The module links nothing.
 - [bay](https://github.com/pedronaugusto/bay) runs morse's development.
