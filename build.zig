@@ -134,6 +134,8 @@ pub fn dev(b: *std.Build, tools: type) void {
     measurement_tests.root_module.addOptions("preflight_bench_options", measurement_options);
     test_step.dependOn(&b.addRunArtifact(measurement_tests).step);
     check_step.dependOn(&measurement_tests.step);
+    // The build a consumer gets: nothing morse fetches for itself.
+    tools.preflight.addConsumerCheck(b, p, .{ .package = "morse", .program = p.path("ci/consumer.zig") });
     tools.preflight.addCi(b, p, .{
         .tests = test_step,
         // The release tier fuzzes the parsers' properties and runs the suite
@@ -147,8 +149,6 @@ pub fn dev(b: *std.Build, tools: type) void {
             .optimize = optimize,
         },
     });
-    // The build a consumer gets: nothing morse fetches for itself.
-    tools.preflight.addConsumerCheck(b, p, .{ .package = "morse", .program = p.path("ci/consumer.zig") });
 }
 
 /// morse in the mode a benchmark builds in: an imported module keeps its own

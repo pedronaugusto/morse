@@ -1,17 +1,9 @@
 {
   "site": {"description": "Terminal control sequences for Zig: writers for what a program sends, parsers for what the terminal sends back", "category": "terminal", "license": "MIT"},
   "policy": "family",
-  "sources": [
-    "src"
-  ],
-  "test_roots": [
-    "src/tests.zig",
-    "bench/budgets_test.zig"
-  ],
   "test_dependencies": [
     "shakedown"
   ],
-  "function_exceptions": {},
   "layout_exceptions": {},
   "docs": {
     "zig build docs -- usage": {
@@ -22,36 +14,5 @@
         "morse"
       ]
     }
-  },
-  "extra_checks": [
-    [
-      "zig",
-      "build",
-      "check-consumer"
-    ]
-  ],
-  "glint_paths": [
-    "src",
-    "bench",
-    "examples",
-    "conformance",
-    "ci",
-    "build.zig"
-  ],
-  "glint": {
-    "rules": [{"id": "P003", "level": "gate"}, 
-      {
-        "id": "A001",
-        "level": "gate"
-      },
-      {
-        "id": "A004",
-        "level": "gate"
-      },
-      {
-        "id": "Z026",
-        "level": "gate"
-      }
-    ]
   }
 }
