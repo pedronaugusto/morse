@@ -12,7 +12,7 @@ const morse = @import("morse");
 
 pub fn main(init: std.process.Init) !void {
     var display_buffer: [4096]u8 = undefined;
-    var display = std.Io.File.stdout().writer(init.io, &display_buffer);
+    var display = std.Io.File.stdout().writerStreaming(init.io, &display_buffer);
     const output = &display.interface;
     // --- README:usage ---
 
