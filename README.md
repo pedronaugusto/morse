@@ -6,10 +6,10 @@ input split across reads.
 
 ## Install
 
-Requires Zig 0.17.1. Fetch with `zig fetch --save
-git+https://github.com/pedronaugusto/morse`, then obtain the `morse` module through
-`b.dependency` and add it to your executable's imports. Forward your target and optimize
-settings.
+Requires Zig 0.17.1. Fetch with
+`zig fetch --save "git+https://github.com/pedronaugusto/morse#v0.10.0"`, then obtain the
+`morse` module through `b.dependency` and add it to your executable's imports. Forward
+your target and optimize settings.
 
 ## Stability
 
