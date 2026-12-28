@@ -153,6 +153,9 @@ pub const DecodeClipboardError = clipboard.DecodeClipboardError;
 pub const notify = notifications.notify;
 /// Posts a desktop notification with only a body (OSC 9).
 pub const notify9 = notifications.notify9;
+/// Notices with buttons that the terminal reports back on and that can be
+/// replaced and taken back: kitty's protocol, OSC 99.
+pub const notice = @import("notice.zig");
 
 //=========================================================================
 // Modes.
@@ -776,9 +779,11 @@ test {
     _ = @import("key/encode.zig");
     _ = @import("key/event.zig");
     _ = @import("key/shortcut.zig");
+    _ = @import("metadata.zig");
     _ = @import("mode.zig");
     _ = @import("mouse.zig");
     _ = @import("multicursor.zig");
+    _ = @import("notice.zig");
     _ = @import("notify.zig");
     _ = @import("osc.zig");
     _ = @import("passthrough.zig");
@@ -887,6 +892,11 @@ test "the root module re-exports what the README promises" {
     try progress(w, .{ .warning = 40 });
     try progress(w, .none);
     try notify9(w, "b");
+    try notice.show(w, .{ .id = "n", .title = "t" });
+    try notice.close(w, "n");
+    try notice.queryAlive(w, "q");
+    try notice.query(w, "q");
+    try std.testing.expect(notice.parse("\x1b]99;i=n:p=close;\x07").?.kind == .closed);
     try setMode(w, 1, true);
     try altScreen.set(w, true);
     try bracketedPaste.set(w, true);

@@ -8,7 +8,8 @@
 //! `error.ControlInText` before anything is written.
 //!
 //! What this file will never hold: a queue, an id, or a way to take a
-//! notification back. Neither form carries one.
+//! notification back. Neither form carries one; the protocol in `notice.zig`
+//! does.
 
 const std = @import("std");
 const seq = @import("seq.zig");

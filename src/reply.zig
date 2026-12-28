@@ -16,7 +16,8 @@
 //!
 //! What a reply carries borrows from the bytes it was read from, where it
 //! carries bytes at all: the terminal's name, a capability's value, a
-//! clipboard's contents, a graphics message. Everything else is a value.
+//! clipboard's contents, a graphics message, a notice's report. Everything
+//! else is a value.
 
 const std = @import("std");
 
@@ -27,6 +28,7 @@ const graphics = @import("graphics.zig");
 const framing = @import("framing.zig");
 const mode = @import("mode.zig");
 const multicursor = @import("multicursor.zig");
+const notices = @import("notice.zig");
 const query = @import("query.zig");
 const sixels = @import("sixel.zig");
 const tcap = @import("tcap.zig");
@@ -75,6 +77,9 @@ pub const Reply = union(enum) {
     extra_cursors: multicursor.ExtraCursorReport,
     /// What colours the extra cursors are drawn in.
     extra_cursor_colors: multicursor.ExtraCursorColors,
+    /// What became of a notice, or what the terminal can do with one
+    /// (OSC 99). Borrowed.
+    notice: notices.Report,
 
     /// Bytes needed to keep this reply independently of its input buffer.
     pub fn copySize(reply: Reply) framing.ByteCount {
@@ -100,6 +105,7 @@ pub const Reply = union(enum) {
             .capability => |*r| r.entries = kept,
             .clipboard => |*r| r.data = kept,
             .extra_cursors => |*r| r.blocks = kept,
+            .notice => |*r| r.packet.body = kept,
             else => {},
         }
         return result;
@@ -112,6 +118,7 @@ pub const Reply = union(enum) {
             .capability => |r| r.entries,
             .clipboard => |r| r.data,
             .extra_cursors => |r| r.blocks,
+            .notice => |r| r.packet.body,
             else => "",
         };
     }
@@ -135,6 +142,7 @@ pub const Reply = union(enum) {
         if (query.parseExtendedCursorPosition(bytes)) |r| return .{ .extended_cursor_position = r };
         if (tcap.parseCapabilityReply(bytes)) |r| return .{ .capability = r };
         if (clipboard.parseClipboardReply(bytes)) |r| return .{ .clipboard = r };
+        if (notices.parse(bytes)) |r| return .{ .notice = r };
         // Before the support reply, which `CSI > 100 SP q` is spelled like.
         if (multicursor.parseExtraCursors(bytes)) |r| return .{ .extra_cursors = r };
         if (multicursor.parseExtraCursorSupport(bytes)) |r| return .{ .extra_cursor_support = r };
@@ -163,6 +171,8 @@ test "every answer this package asks for reads as the one reply it is" {
         .{ .bytes = "\x1bP1+r5463\x1b\\", .tag = .capability },
         .{ .bytes = "\x1b]52;c;aGk=\x07", .tag = .clipboard },
         .{ .bytes = "\x1b]52;;aGk=\x07", .tag = .clipboard },
+        .{ .bytes = "\x1b]99;i=n;2\x1b\\", .tag = .notice },
+        .{ .bytes = "\x1b]99;i=n:p=close;\x1b\\", .tag = .notice },
         .{ .bytes = "\x1b[>1;2;3;29;30;40;100;101 q", .tag = .extra_cursor_support },
         .{ .bytes = "\x1b[>1;100 q", .tag = .extra_cursor_support },
         .{ .bytes = "\x1b[> q", .tag = .extra_cursor_support },
@@ -196,6 +206,7 @@ test "Reply.copy keeps every borrowed arm after its source is overwritten" {
         "\x1bP1+r5463=31;524742\x1b\\",
         "\x1b]52;c;aGk=\x07",
         "\x1b[>100;0:2:3:4 q",
+        "\x1b]99;i=q:p=alive;a,b\x1b\\",
     };
     for (cases) |bytes| {
         var source: [128]u8 = undefined;
@@ -227,7 +238,7 @@ test "Reply.copy keeps every borrowed arm after its source is overwritten" {
 
 test "fuzz reading a reply: any sequence is one reply or none, and what it borrows lies inside it" {
     const fuzz = @import("shakedown");
-    const examples = [_][]const u8{ "\x1b[?2026;2$y", "\x1b[>1;4000;29c", "\x1bP>|ghostty 1.3\x1b\\", "\x1b]4;1;rgb:f3/8b/a8\x1b\\", "\x1b_Gi=7;EBADPNG:bad\x1b\\", "\x1b]52;c;aGk=\x07" };
+    const examples = [_][]const u8{ "\x1b[?2026;2$y", "\x1b[>1;4000;29c", "\x1bP>|ghostty 1.3\x1b\\", "\x1b]4;1;rgb:f3/8b/a8\x1b\\", "\x1b_Gi=7;EBADPNG:bad\x1b\\", "\x1b]52;c;aGk=\x07", "\x1b]99;i=n;2\x1b\\" };
     const property = struct {
         fn holds(bytes: []const u8) !void {
             const reply = Reply.parse(bytes) orelse return;

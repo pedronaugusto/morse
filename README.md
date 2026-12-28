@@ -63,6 +63,28 @@ try w.print("{f} saves", .{save}); // ctrl+s saves
 `Color.fromText` and `Shortcut.fromText` also give the place of a mistake. Every value
 written is read back as the same value.
 
+### A notice with buttons
+
+```zig
+try morse.notice.show(w, .{
+    .id = "build",
+    .title = "The build failed",
+    .buttons = &.{ "Show the log", "Again" },
+    .report_click = true,
+});
+```
+
+The terminal answers on the input stream, and `KeyParser` hands it over as a `Reply`:
+
+```zig
+.notice => |report| switch (report.kind) {
+    .activated => |button| try pressed(report.id(), button), // null for the notice itself
+    else => {},
+},
+```
+
+A later notice with the same `id` replaces it, and `notice.close` takes it back.
+
 ### Inside tmux or screen
 
 ```zig

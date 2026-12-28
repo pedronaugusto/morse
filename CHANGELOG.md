@@ -6,6 +6,12 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Breaking
+
+- **`Reply` has a member more**, `notice`, and so has its tag, `std.meta.Tag(Reply)`; it is also reached as
+  `Event.reply`. A `switch` over a `Reply` needs a prong for it or an `else`. The answers it holds, OSC 99, were
+  `Event.unhandled` before.
+
 ### Added
 
 - `Color` as text: `Color.parse` reads `#ff8800`, `#f80`, `rgb:ff/88/00`, `208`, `colour208`, `red`, `bright_red` and
@@ -22,6 +28,9 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - Settings of the screen: tab stops (`tabStopSet`, `tabStopClear`, `tabStopsReset`) and moves by them (`tabForward`,
   `tabBackward`), the side margins (`sideMargins` with the mode `leftRightMargins`), `originMode`, `applicationCursor`,
   `insertMode`, `applicationKeypad`, and `terminalReset`, soft or full. Those of `cursor.zig` have their `cost`.
+- `notice`, kitty's desktop notifications (OSC 99): `notice.show` with title, body, buttons, icon, urgency and expiry,
+  `notice.close`, `notice.queryAlive` and `notice.query`. What the user did with one arrives as `Reply.notice`, or is
+  read by `notice.parse`.
 
 ### Changed
 
