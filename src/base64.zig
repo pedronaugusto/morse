@@ -185,7 +185,7 @@ pub const Decoder = struct {
         var n: usize = 0;
         for (data) |c| {
             if (c == '=') {
-                const dropped = (@as(u32, 1) << @intCast(d.bits)) - 1;
+                const dropped = (@as(u32, 1) << @intCast(d.bits)) - 1; // safe: `bits` is under eight
                 if (d.characters < 2 or d.accumulator & dropped != 0) return error.InvalidBase64;
                 d.padding += 1;
             } else {
@@ -195,7 +195,7 @@ pub const Decoder = struct {
                 d.characters += 1;
                 if (d.bits >= 8) {
                     d.bits -= 8;
-                    out[n] = @truncate(d.accumulator >> @intCast(d.bits));
+                    out[n] = @truncate(d.accumulator >> @intCast(d.bits)); // safe: the low eight bits are the byte
                     n += 1;
                 }
             }

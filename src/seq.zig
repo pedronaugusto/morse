@@ -1,5 +1,5 @@
 //! The introducers and terminators every sequence in this package is built
-//! from, and the two scanners its parsers share.
+//! from, and the scanners its parsers share.
 //!
 //! Nothing here is re-exported by `morse.zig`: a caller who wants to write a
 //! sequence this package does not name is better served by `setMode` or by
@@ -379,4 +379,12 @@ test "stripStringTerminator accepts ST and BEL and nothing else" {
     try std.testing.expect(stripStringTerminator("one\x1b\\two\x1b\\") == null);
     try std.testing.expect(stripStringTerminator("one\x18two\x1b\\") == null);
     try std.testing.expect(stripStringTerminator("one\x1atwo\x07") == null);
+}
+
+test "scanChannels scales one to four digits a channel, and takes three channels only" {
+    try std.testing.expectEqual([3]u16{ 0xffff, 0x8888, 0 }, scanChannels("f/88/000").?);
+    try std.testing.expectEqual([3]u16{ 0x1234, 0xabcd, 0xffff }, scanChannels("1234/AbCd/fFf").?);
+    for ([_][]const u8{ "", "f", "f/f", "f/f/", "f/f/f/f", "f/f/12345", "f/g/f", " f/f/f" }) |bad| {
+        try std.testing.expect(scanChannels(bad) == null);
+    }
 }

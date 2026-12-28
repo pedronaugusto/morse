@@ -263,7 +263,7 @@ pub const Color = extern struct {
         if (std.ascii.startsWithIgnoreCase(text, introducer)) {
             texts.note(place, introducer.len, text.len);
             const c = seq.scanChannels(text[introducer.len..]) orelse return error.MalformedHex;
-            return .rgb(@truncate(c[0] >> 8), @truncate(c[1] >> 8), @truncate(c[2] >> 8));
+            return .rgb(@truncate(c[0] >> 8), @truncate(c[1] >> 8), @truncate(c[2] >> 8)); // safe: the high byte of sixteen bits
         }
         const number = for ([_][]const u8{ "colour", "color", "" }) |word| {
             if (std.ascii.startsWithIgnoreCase(text, word) and texts.isDigits(text[word.len..])) break text[word.len..];
@@ -321,14 +321,14 @@ pub const Color = extern struct {
     fn named(text: []const u8) ?Color {
         if (texts.isName("default", text)) return .default;
         for (slot_names, 0..) |name, i| {
-            if (texts.isName(name, text)) return .{ .kind = .ansi, .r = @intCast(i) };
+            if (texts.isName(name, text)) return .{ .kind = .ansi, .r = @intCast(i) }; // safe: `i` is under 16
         }
         for ([_][]const u8{ "light", "br" }) |word| {
             const at = texts.matchName(word, text) orelse continue;
             const rest = text[at..];
             const name = if (rest.len != 0 and texts.isJoin(rest[0])) rest[1..] else rest;
             for (slot_names[0..8], 8..) |plain, i| {
-                if (texts.isName(plain, name)) return .{ .kind = .ansi, .r = @intCast(i) };
+                if (texts.isName(plain, name)) return .{ .kind = .ansi, .r = @intCast(i) }; // safe: `i` is under 16
             }
         }
         return null;
