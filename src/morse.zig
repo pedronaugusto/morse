@@ -37,6 +37,7 @@ const mouse_events = @import("mouse.zig");
 const multicursor = @import("multicursor.zig");
 const notifications = @import("notify.zig");
 const osc = @import("osc.zig");
+const passing = @import("passthrough.zig");
 const probing = @import("probe.zig");
 const query = @import("query.zig");
 const replies = @import("reply.zig");
@@ -420,6 +421,16 @@ pub const strip = stripping.strip;
 pub const StripError = stripping.StripError;
 
 //=========================================================================
+// Through a multiplexer.
+//=========================================================================
+
+/// A program between this one and the terminal that passes sequences on.
+pub const Multiplexer = passing.Multiplexer;
+/// A writer that wraps what the others write for the terminal outside tmux
+/// or screen, one whole sequence at a time.
+pub const Passthrough = passing.Passthrough;
+
+//=========================================================================
 // Lengths, counted without writing.
 //=========================================================================
 
@@ -730,6 +741,7 @@ test {
     _ = @import("multicursor.zig");
     _ = @import("notify.zig");
     _ = @import("osc.zig");
+    _ = @import("passthrough.zig");
     _ = @import("probe.zig");
     _ = @import("query.zig");
     _ = @import("reply.zig");
@@ -868,6 +880,11 @@ test "the root module re-exports what the README promises" {
     var stripper: Stripper = .{};
     try stripper.feed(w, "\x1b[1mx");
     try stripper.finish(w);
+    var outside_buffer: [Passthrough.min_buffer]u8 = undefined;
+    const nearest: Multiplexer = .tmux;
+    var outside: Passthrough = .init(w, &.{nearest}, &outside_buffer);
+    try clipboardWrite(&outside.writer, .clipboard, "x");
+    try outside.writer.flush();
 
     try titlePush(w);
     try titlePop(w);

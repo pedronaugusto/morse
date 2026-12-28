@@ -16,6 +16,9 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   modifier the kitty keyboard protocol names has a name, and what `{f}` writes `Shortcut.parse` reads back as the same
   value. It has the `fromText`, `literal`, `text_form` and `max_text_len` that `Color` has, and `Shortcut.of` takes one
   from a `KeyEvent`.
+- `Passthrough`, a `std.Io.Writer` that sends what any writer of this package writes to the terminal outside tmux or
+  GNU screen, one inside the other included. A sequence is held in the caller's buffer until it is whole; anything that
+  is no whole sequence is refused and nothing of it goes out. `Multiplexer` names the two.
 
 ### Changed
 

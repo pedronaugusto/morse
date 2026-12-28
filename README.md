@@ -63,6 +63,19 @@ try w.print("{f} saves", .{save}); // ctrl+s saves
 `Color.fromText` and `Shortcut.fromText` also give the place of a mistake. Every value
 written is read back as the same value.
 
+### Inside tmux or screen
+
+```zig
+var buffer: [4352]u8 = undefined;
+var outside: morse.Passthrough = .init(w, &.{.tmux}, &buffer);
+try morse.clipboardWrite(&outside.writer, .clipboard, "copied");
+try outside.writer.flush();
+```
+
+A multiplexer keeps the sequences it does not know. `Passthrough` wraps them so that it
+hands them on to the terminal it runs in; tmux does so with `allow-passthrough` on.
+Text and anything else that is no whole sequence is refused.
+
 ## Design
 
 The library uses `std` and aegis and allocates no storage of its own. The conformance build
