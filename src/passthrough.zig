@@ -299,7 +299,11 @@ fn front(bytes: []const u8) Front {
         ']', 'P', 'X', '^', '_' => {
             const s = framing.parseControlString(bytes) orelse return .partial;
             if (!s.terminated or strings.hasControl(s.body)) return .no_sequence;
-            return .{ .whole = bytes[0..s.len.raw()] };
+            const whole = bytes[0..s.len.raw()];
+            // xterm takes BEL for the end of an OSC alone, and reads on in
+            // any other string.
+            if (whole[whole.len - 1] == seq.bel and s.introducer != ']') return .no_sequence;
+            return .{ .whole = whole };
         },
         else => return .no_sequence,
     }
@@ -500,6 +504,7 @@ test "what is no whole sequence is refused, and nothing of it goes out" {
         .{ .bytes = "\x1b7", .why = .not_a_sequence },
         .{ .bytes = "\x1b]2;a\x1b]2;b\x07", .why = .not_a_sequence }, // a string cut by another
         .{ .bytes = "\x1b]2;a\x18", .why = .not_a_sequence }, // cancelled
+        .{ .bytes = "\x1b_Gi=7;AAAA\x07", .why = .not_a_sequence }, // a BEL ends an OSC only
         .{ .bytes = "\x1b]2;a\nb\x07", .why = .not_a_sequence }, // a C0 control
         .{ .bytes = "\x1b]2;a\x9cb\x07", .why = .not_a_sequence }, // an ST in eight bits
         .{ .bytes = "\x1b]2;a\u{9c}b\x07", .why = .not_a_sequence }, // the same in UTF-8
