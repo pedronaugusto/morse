@@ -47,8 +47,12 @@ pub const Options = struct {
         /// the one a paste came with, `Report.password`, which is good once.
         password: []const u8,
         /// What the user is told the program is called. The protocol has the
-        /// terminal pass over a password without a name.
+        /// terminal pass over a password without a name. With the password
+        /// of a paste it is `paste_name`.
         name: []const u8,
+
+        /// The name the protocol gives the use of a paste's password.
+        pub const paste_name = "Paste event";
     };
 };
 
@@ -240,8 +244,8 @@ pub const Report = struct {
 
     /// The password a paste came with, decoded into `out`, or empty when
     /// there is none. In `Options.grant` it lets the program read what was
-    /// pasted without the user being asked, once. `out` of `passwordLen`
-    /// bytes is enough.
+    /// pasted without the user being asked, once, under the name
+    /// `Options.Grant.paste_name`. `out` of `passwordLen` bytes is enough.
     pub fn password(report: Report, out: []u8) error{NoSpaceLeft}![]u8 {
         return base64.decode(report.packet.value("pw") orelse "", out);
     }
@@ -393,7 +397,16 @@ test "a paste announces its types with a password that is good once" {
     try testing.expectEqual(Report.Status.ok, first.status);
     try testing.expectEqual(Report.Operation.read, first.operation);
     try testing.expect(first.isPrimary() and !first.isListing() and first.id() == null);
-    try testing.expectEqualStrings("once", try first.password(buffer[0..first.passwordLen()]));
+    const password = try first.password(buffer[0..first.passwordLen()]);
+    try testing.expectEqualStrings("once", password);
+    // "Paste event" is UGFzdGUgZXZlbnQ=.
+    var out: Writer.Allocating = .init(testing.allocator);
+    defer out.deinit();
+    try expectWritten(
+        "\x1b]5522;type=read:loc=primary:pw=b25jZQ==:name=UGFzdGUgZXZlbnQ=;aW1hZ2UvcG5n\x1b\\",
+        request(&out.writer, &.{"image/png"}, .{ .primary = first.isPrimary(), .grant = .{ .password = password, .name = Options.Grant.paste_name } }),
+        &out,
+    );
     try testing.expectEqualStrings("", first.data());
 
     const list = parse(packets[1]).?;
