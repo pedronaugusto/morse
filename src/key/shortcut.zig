@@ -122,7 +122,7 @@ pub const Shortcut = struct {
         if (single(rest)) |cp| {
             return .{ .key = .{ .char = if (isFolded(cp, mods)) cp + ('a' - 'A') else cp }, .mods = mods };
         }
-        if (rest.len >= 6 and (rest[0] == 'U' or rest[0] == 'u') and rest[1] == '+') {
+        if (rest.len > 2 and (rest[0] == 'U' or rest[0] == 'u') and rest[1] == '+') {
             return .{ .key = .{ .char = try fromHex(rest[2..]) }, .mods = mods };
         }
         if ((rest[0] == 'f' or rest[0] == 'F') and texts.isDigits(rest[1..])) {
@@ -417,6 +417,9 @@ test "a refused shortcut is named, with the part of the text at fault" {
         .{ .text = "alt+U+110000", .err = error.MalformedCodepoint, .at = "U+110000" },
         .{ .text = "U+D800", .err = error.MalformedCodepoint, .at = "U+D800" },
         .{ .text = "U+00zz", .err = error.MalformedCodepoint, .at = "U+00zz" },
+        .{ .text = "U+41", .err = error.MalformedCodepoint, .at = "U+41" },
+        .{ .text = "ctrl+U+200", .err = error.MalformedCodepoint, .at = "U+200" },
+        .{ .text = "u+", .err = error.UnknownKey, .at = "u+" },
         .{ .text = "U+0000041", .err = error.MalformedCodepoint, .at = "U+0000041" },
     };
     for (cases) |case| {
