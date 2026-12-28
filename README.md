@@ -49,6 +49,17 @@ const mouse = (events.next() orelse return error.MissingMouse).mouse;
 ```
 <!-- END GENERATED -->
 
+### Colours in a configuration
+
+```zig
+const accent = try morse.Color.parse("#ff8800"); // or "bright_red", "208", "default"
+try morse.setStyle(w, .{ .fg = accent });
+try w.print("accent = {f}", .{accent});
+```
+
+`Color.fromText` also gives the place of a mistake. Every value written is read back as
+the same value.
+
 ## Design
 
 The library uses `std` and aegis and allocates no storage of its own. The conformance build

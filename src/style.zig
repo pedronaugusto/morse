@@ -31,6 +31,7 @@ const std = @import("std");
 const aegis = @import("aegis");
 const framing = @import("framing.zig");
 const seq = @import("seq.zig");
+const texts = @import("text.zig");
 const fuzz = @import("shakedown");
 
 const Writer = std.Io.Writer;
@@ -206,6 +207,130 @@ pub const Color = extern struct {
         return a_bits == b_bits;
     }
 
+    /// Why `parse` refused a text.
+    pub const ParseError = error{
+        /// There is nothing in it.
+        Empty,
+        /// It is neither a number nor a form that begins with `#` or `rgb:`,
+        /// and no colour has the name.
+        UnknownColor,
+        /// What follows `#` is not three or six hex digits, or what follows
+        /// `rgb:` is not three groups of one to four.
+        MalformedHex,
+        /// A palette index past 255.
+        OutOfRange,
+    };
+
+    /// The most bytes `format` writes.
+    pub const max_text_len: usize = "bright_magenta".len;
+
+    /// The colour read and written as text by a data format that honours the
+    /// declaration, through `parse` and `format`. `max_len` is the longest
+    /// text such a format hands to `parse`, past every spelling it reads.
+    pub const text_form = .{ .max_len = 32 };
+
+    /// Reads a colour as a person writes it: `fromText` for a caller with no
+    /// use for the place of a mistake.
+    pub fn parse(text: []const u8) ParseError!Color {
+        return fromText(text, null);
+    }
+
+    /// Reads a colour as a person writes it, in any of these forms, letters
+    /// in either case:
+    ///
+    /// - `#ff8800`, or `#f80`, which stands for the same one;
+    /// - `rgb:ff/88/00`, one to four hex digits a channel, as a terminal
+    ///   spells its colours in an answer;
+    /// - `208`, or `colour208` and `color208` as tmux has it: the palette
+    ///   entry, which for 0 to 15 is not the same value as the slot's name;
+    /// - the name of a theme slot, an `Ansi`: `red`, `bright_red`. The words
+    ///   may be joined by `_`, `-`, a space or nothing, and `light` and `br`
+    ///   stand for `bright`;
+    /// - `default`.
+    ///
+    /// `grey` and `gray` are refused: programs differ on whether that is slot
+    /// 7 or slot 8, `white` or `bright_black`, and those names are not in
+    /// doubt.
+    ///
+    /// Whatever `format` wrote is read back as the value it was written from.
+    /// On a refusal `place`, when it is given, holds the part of `text` that
+    /// is at fault.
+    pub fn fromText(text: []const u8, place: ?*texts.TextPlace) ParseError!Color {
+        texts.note(place, 0, text.len);
+        if (text.len == 0) return error.Empty;
+        if (text[0] == '#') return fromHex(text, place);
+        const introducer = "rgb:";
+        if (std.ascii.startsWithIgnoreCase(text, introducer)) {
+            texts.note(place, introducer.len, text.len);
+            const c = seq.scanChannels(text[introducer.len..]) orelse return error.MalformedHex;
+            return .rgb(@truncate(c[0] >> 8), @truncate(c[1] >> 8), @truncate(c[2] >> 8));
+        }
+        const number = for ([_][]const u8{ "colour", "color", "" }) |word| {
+            if (std.ascii.startsWithIgnoreCase(text, word) and texts.isDigits(text[word.len..])) break text[word.len..];
+        } else return named(text) orelse return error.UnknownColor;
+        // Only digits are left, so the one thing wrong can be their value.
+        texts.note(place, text.len - number.len, text.len);
+        return .palette(std.fmt.parseInt(u8, number, 10) catch return error.OutOfRange);
+    }
+
+    /// A colour known at compile time, for a default or a constant. Text
+    /// `parse` refuses is a compile error that names why.
+    pub fn literal(comptime text: []const u8) Color {
+        return comptime parse(text) catch |err| @compileError("not a colour: \"" ++ text ++ "\" (" ++ @errorName(err) ++ ")");
+    }
+
+    /// Writes the colour as `parse` reads it back: `default`, the name of an
+    /// `.ansi` slot, the index of a `.palette` entry in decimal, or
+    /// `#rrggbb`.
+    pub fn format(color: Color, w: *Writer) Writer.Error!void {
+        switch (color.kind) {
+            .default => try w.writeAll("default"),
+            .ansi => try w.writeAll(slot_names[color.r & 15]),
+            .palette => try seq.writeInt(w, color.r),
+            .rgb => {
+                try w.writeByte('#');
+                for ([_]u8{ color.r, color.g, color.b }) |channel| try seq.writeHex(2, w, channel);
+            },
+        }
+    }
+
+    /// `#rgb` or `#rrggbb`, with its `#`.
+    fn fromHex(text: []const u8, place: ?*texts.TextPlace) ParseError!Color {
+        for (text[1..], 1..) |c, i| {
+            if (std.ascii.isHex(c)) continue;
+            texts.note(place, i, i + 1);
+            return error.MalformedHex;
+        }
+        const wide = switch (text.len) {
+            4 => false,
+            7 => true,
+            else => return error.MalformedHex,
+        };
+        var channels: [3]u8 = undefined;
+        for (&channels, 0..) |*channel, i| {
+            const high: u8, const low: u8 = if (wide) .{ text[1 + (2 * i)], text[2 + (2 * i)] } else .{ text[1 + i], text[1 + i] };
+            channel.* = (hexDigit(high) << 4) | hexDigit(low);
+        }
+        return .rgb(channels[0], channels[1], channels[2]);
+    }
+
+    /// The colour of a name, or null when there is none.
+    fn named(text: []const u8) ?Color {
+        if (texts.isName("default", text)) return .default;
+        for (slot_names, 0..) |name, i| {
+            if (texts.isName(name, text)) return .{ .kind = .ansi, .r = @intCast(i) };
+        }
+        for ([_][]const u8{ "light", "br" }) |word| {
+            const at = texts.matchName(word, text) orelse continue;
+            const rest = text[at..];
+            const name = if (rest.len != 0 and texts.isJoin(rest[0])) rest[1..] else rest;
+            for (slot_names[0..8], 8..) |plain, i| {
+                if (texts.isName(plain, name)) return .{ .kind = .ansi, .r = @intCast(i) };
+            }
+        }
+        return null;
+    }
+
     /// How many colours a terminal shows, which is what `fit` is told.
     /// Ordered poorest first, each one the richest `Kind` it can show.
     pub const Profile = enum(u8) {
@@ -287,6 +412,23 @@ pub const Color = extern struct {
         }
     }
 };
+
+/// What `Color.format` calls each theme slot, in slot order: the tags of
+/// `Ansi`.
+const slot_names: [16][]const u8 = blk: {
+    var names: [16][]const u8 = undefined;
+    for (std.meta.tags(Ansi)) |slot| names[@backingInt(slot)] = @tagName(slot);
+    break :blk names;
+};
+
+/// The value of a hex digit the caller checked.
+fn hexDigit(c: u8) u8 {
+    return switch (c) {
+        '0'...'9' => c - '0',
+        'a'...'f' => c - 'a' + 10,
+        else => c - 'A' + 10,
+    };
+}
 
 /// How far apart two colours look, in the units `Color.fit` compares: the
 /// "redmean" approximation from <https://www.compuphase.com/cmetric.htm>,
@@ -1037,6 +1179,106 @@ fn spell(out: anytype, from: Style, to: Style, reset: bool) bool {
 
     params.finish();
     return params.turned_off;
+}
+
+fn colorText(color: Color, buffer: []u8) ![]const u8 {
+    var w: Writer = .fixed(buffer);
+    try w.print("{f}", .{color});
+    return w.buffered();
+}
+
+test "every colour written as text is read back as the same colour" {
+    var colors: std.ArrayList(Color) = .empty;
+    defer colors.deinit(std.testing.allocator);
+    try colors.append(std.testing.allocator, .default);
+    for (std.meta.tags(Ansi)) |slot| try colors.append(std.testing.allocator, .ansi(slot));
+    for (0..256) |i| {
+        const v: u8 = @intCast(i);
+        try colors.append(std.testing.allocator, .palette(v));
+        for ([_]Color{ .rgb(v, 0, 255), .rgb(0, v, v), .rgb(255 - v, 1, v) }) |c| try colors.append(std.testing.allocator, c);
+    }
+    var longest: usize = 0;
+    for (colors.items) |color| {
+        var buffer: [Color.max_text_len]u8 = undefined;
+        const text = try colorText(color, &buffer);
+        longest = @max(longest, text.len);
+        try std.testing.expectEqual(color, try Color.parse(text));
+    }
+    try std.testing.expectEqual(Color.max_text_len, longest);
+}
+
+test "a colour is read in every form people write it" {
+    const cases = [_]struct { text: []const u8, color: Color, written: []const u8 }{
+        .{ .text = "#FF8800", .color = .rgb(255, 0x88, 0), .written = "#ff8800" },
+        .{ .text = "#f80", .color = .rgb(255, 0x88, 0), .written = "#ff8800" },
+        .{ .text = "rgb:ff/88/00", .color = .rgb(255, 0x88, 0), .written = "#ff8800" },
+        .{ .text = "RGB:f/8/0", .color = .rgb(255, 0x88, 0), .written = "#ff8800" },
+        .{ .text = "rgb:ffff/8888/0000", .color = .rgb(255, 0x88, 0), .written = "#ff8800" },
+        .{ .text = "208", .color = .palette(208), .written = "208" },
+        .{ .text = "colour208", .color = .palette(208), .written = "208" },
+        .{ .text = "Color007", .color = .palette(7), .written = "7" },
+        .{ .text = "1", .color = .palette(1), .written = "1" },
+        .{ .text = "Red", .color = .ansi(.red), .written = "red" },
+        .{ .text = "bright-red", .color = .ansi(.bright_red), .written = "bright_red" },
+        .{ .text = "BrightRed", .color = .ansi(.bright_red), .written = "bright_red" },
+        .{ .text = "light red", .color = .ansi(.bright_red), .written = "bright_red" },
+        .{ .text = "brblack", .color = .ansi(.bright_black), .written = "bright_black" },
+        .{ .text = "DEFAULT", .color = .default, .written = "default" },
+    };
+    for (cases) |case| {
+        var buffer: [Color.max_text_len]u8 = undefined;
+        try std.testing.expectEqual(case.color, try Color.parse(case.text));
+        try std.testing.expectEqualStrings(case.written, try colorText(case.color, &buffer));
+    }
+    try std.testing.expectEqual(Color.rgb(255, 0x88, 0), Color.literal("#ff8800"));
+}
+
+test "a refused colour is named, with the part of the text at fault" {
+    const cases = [_]struct { text: []const u8, err: Color.ParseError, at: []const u8 }{
+        .{ .text = "", .err = error.Empty, .at = "" },
+        .{ .text = "gray", .err = error.UnknownColor, .at = "gray" },
+        .{ .text = "light", .err = error.UnknownColor, .at = "light" },
+        .{ .text = "light_bright_red", .err = error.UnknownColor, .at = "light_bright_red" },
+        .{ .text = " red", .err = error.UnknownColor, .at = " red" },
+        .{ .text = "-1", .err = error.UnknownColor, .at = "-1" },
+        .{ .text = "1_0", .err = error.UnknownColor, .at = "1_0" },
+        .{ .text = "256", .err = error.OutOfRange, .at = "256" },
+        .{ .text = "colour99999999999999999999", .err = error.OutOfRange, .at = "99999999999999999999" },
+        .{ .text = "#", .err = error.MalformedHex, .at = "#" },
+        .{ .text = "#ff88", .err = error.MalformedHex, .at = "#ff88" },
+        .{ .text = "#ff88zz", .err = error.MalformedHex, .at = "z" },
+        .{ .text = "#ff880000", .err = error.MalformedHex, .at = "#ff880000" },
+        .{ .text = "rgb:ff/88", .err = error.MalformedHex, .at = "ff/88" },
+        .{ .text = "rgb:ff/88/00/00", .err = error.MalformedHex, .at = "ff/88/00/00" },
+    };
+    for (cases) |case| {
+        var place: texts.TextPlace = .{};
+        try std.testing.expectError(case.err, Color.fromText(case.text, &place));
+        try std.testing.expectEqualStrings(case.at, place.of(case.text));
+        try std.testing.expectError(case.err, Color.parse(case.text));
+    }
+}
+
+test "fuzz reading a colour: any text is a colour that writes and reads back, or a refusal inside it" {
+    const examples = [_][]const u8{ "#ff8800", "#f80", "rgb:ff/88/00", "colour208", "208", "bright_red", "light red", "default" };
+    const property = struct {
+        fn holds(text: []const u8) !void {
+            var place: texts.TextPlace = .{};
+            const color = Color.fromText(text, &place) catch {
+                try std.testing.expect(place.start <= place.end and place.end <= text.len);
+                return;
+            };
+            var buffer: [Color.max_text_len]u8 = undefined;
+            try std.testing.expectEqual(color, try Color.parse(try colorText(color, &buffer)));
+        }
+
+        fn body(_: void, case: *fuzz.Case) !void {
+            var input: [40]u8 = undefined;
+            try holds(fuzz.gen.mutated(case.source, &input, &examples));
+        }
+    };
+    for (examples) |example| try property.holds(example);
+    try fuzz.check(std.testing.allocator, {}, property.body, .{});
 }
 
 test "resetStyle writes the one parameter that clears everything" {

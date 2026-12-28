@@ -192,6 +192,39 @@ pub fn scanParam(comptime T: type, bytes: []const u8, default: T) ?Scan(T) {
     return .{ .value = default, .len = 0 };
 }
 
+/// Reads the three channels of a colour in the X syntax, `rrrr/gggg/bbbb`,
+/// as they stand behind `rgb:`: each one to four hex digits, in either case
+/// and not all as long, scaled to the full sixteen-bit range.
+///
+/// Null for anything else. The colours a terminal answers with and those a
+/// person writes are read here alike.
+pub fn scanChannels(text: []const u8) ?[3]u16 {
+    var fields = std.mem.splitScalar(u8, text, '/');
+    var channels: [3]u16 = undefined;
+    for (&channels) |*channel| channel.* = scanChannel(fields.next() orelse return null) orelse return null;
+    if (fields.next() != null) return null;
+    return channels;
+}
+
+/// Reads one channel of the X colour syntax: one to four hex digits, scaled
+/// to the full sixteen-bit range.
+///
+/// The scaling is what makes a short form mean the same colour as a long one:
+/// `k` digits spell a value out of `16^k - 1`, so dividing by that and
+/// multiplying by 0xffff sends every all-ones value to 0xffff exactly rather
+/// than leaving `f` a sixteenth as bright as `ffff`. Returns null for no
+/// digits, more than four, or anything that is not a hex digit.
+fn scanChannel(text: []const u8) ?u16 {
+    if (text.len == 0 or text.len > 4) return null;
+    var value: u32 = 0;
+    for (text) |c| {
+        const digit = std.fmt.charToDigit(c, 16) catch return null;
+        value = (value * 16) + digit;
+    }
+    const widest = (@as(u32, 1) << @intCast(4 * text.len)) - 1; // safe: four digits at most, so the shift is 4 to 16
+    return @intCast(value * 0xffff / widest); // safe: value is at most widest, so the quotient is at most 0xffff
+}
+
 /// Removes the string terminator from the end of an OSC sequence: `ST`
 /// (`ESC \`) or the legacy `BEL`.
 ///

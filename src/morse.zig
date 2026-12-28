@@ -45,6 +45,7 @@ const strings = @import("strings.zig");
 const stripping = @import("strip.zig");
 const style = @import("style.zig");
 const tcap = @import("tcap.zig");
+const texts = @import("text.zig");
 
 //=========================================================================
 // Titles and hyperlinks.
@@ -353,6 +354,14 @@ pub const eraseChars = cursor.eraseChars;
 pub const repeatChar = cursor.repeatChar;
 
 //=========================================================================
+// Text a person writes.
+//=========================================================================
+
+/// Where a text for a colour or a key was refused: what `Color.fromText`
+/// and `Shortcut.fromText` say beside their error.
+pub const TextPlace = texts.TextPlace;
+
+//=========================================================================
 // Styles and colour, SGR.
 //=========================================================================
 
@@ -360,7 +369,7 @@ pub const repeatChar = cursor.repeatChar;
 pub const Ansi = style.Ansi;
 /// A colour given directly, eight bits a channel.
 pub const Rgb = style.Rgb;
-/// A colour, in the forms SGR can spell.
+/// A colour, in the forms SGR can spell, and in the text a person writes.
 pub const Color = style.Color;
 /// What an entry of the 256-colour palette above the theme's sixteen looks
 /// like on a terminal that has not redefined it.
@@ -726,6 +735,7 @@ test {
     _ = @import("strip.zig");
     _ = @import("style.zig");
     _ = @import("tcap.zig");
+    _ = @import("text.zig");
     _ = @import("utf8.zig");
     _ = @import("win32.zig");
 }
@@ -1125,6 +1135,9 @@ test "the root module re-exports what the README promises" {
     try std.testing.expectEqual(@as(u8, 196), cube.index());
     try std.testing.expect(Color.default.kind == .default);
     try std.testing.expect(!attrs.bold and attrs.overline and solid.r == 255);
+    var place: TextPlace = .{};
+    try std.testing.expectError(error.UnknownColor, Color.fromText("mauve", &place));
+    try std.testing.expectEqualStrings("mauve", place.of("mauve"));
 
     const wide: Rgb16 = .{ .r = 0xffff, .g = 0, .b = 0 };
     const da: DeviceAttributes = .{ .class = 1 };

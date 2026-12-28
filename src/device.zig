@@ -452,33 +452,8 @@ fn writeRgb(w: *Writer, color: Rgb16) Writer.Error!void {
 fn scanRgb(body: []const u8) ?Rgb16 {
     const introducer = "rgb:";
     if (!std.mem.startsWith(u8, body, introducer)) return null;
-
-    var channels = std.mem.splitScalar(u8, body[introducer.len..], '/');
-    const r = scanChannel(channels.next() orelse return null) orelse return null;
-    const g = scanChannel(channels.next() orelse return null) orelse return null;
-    const b = scanChannel(channels.next() orelse return null) orelse return null;
-    if (channels.next() != null) return null;
-
-    return .{ .r = r, .g = g, .b = b };
-}
-
-/// Reads one channel of the X colour syntax: one to four hex digits, scaled
-/// to the full sixteen-bit range.
-///
-/// The scaling is what makes a short form mean the same colour as a long one:
-/// `k` digits spell a value out of `16^k - 1`, so dividing by that and
-/// multiplying by 0xffff sends every all-ones value to 0xffff exactly rather
-/// than leaving `f` a sixteenth as bright as `ffff`. Returns null for no
-/// digits, more than four, or anything that is not a hex digit.
-fn scanChannel(text: []const u8) ?u16 {
-    if (text.len == 0 or text.len > 4) return null;
-    var value: u32 = 0;
-    for (text) |c| {
-        const digit = std.fmt.charToDigit(c, 16) catch return null;
-        value = value * 16 + digit;
-    }
-    const widest = (@as(u32, 1) << @intCast(4 * text.len)) - 1;
-    return @intCast(value * 0xffff / widest);
+    const channels = seq.scanChannels(body[introducer.len..]) orelse return null;
+    return .{ .r = channels[0], .g = channels[1], .b = channels[2] };
 }
 
 //=========================================================================

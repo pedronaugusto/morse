@@ -105,8 +105,6 @@ The clipboard's data arrives in packets that may cut one base64 stream anywhere,
 each packet: `typed_clipboard.Decoder` reads both, keeping under three bytes between
 packets.
 
-OSC 7501 is not written: its document was not at hand when these were.
-
 ## Invariants
 
 - `KeyParser` owns no memory: `start <= end <= buffer.len`, the buffer meets

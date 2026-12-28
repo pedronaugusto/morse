@@ -6,6 +6,13 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Added
+
+- `Color` as text: `Color.parse` reads `#ff8800`, `#f80`, `rgb:ff/88/00`, `208`, `colour208`, `red`, `bright_red` and
+  `default`, and `{f}` writes the one spelling that is read back as the same colour. `Color.fromText` says where a
+  refused text is wrong, in a `TextPlace`; `Color.literal` reads one at compile time; `Color.text_form` and
+  `Color.max_text_len` are there for data formats and buffers.
+
 ### Changed
 
 - Requires Zig 0.17.1 (`minimum_zig_version`).
