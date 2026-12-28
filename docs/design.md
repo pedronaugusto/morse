@@ -38,6 +38,75 @@ discarded error carries its reason) too. A zero test on a typed field compares t
 type (`!p.id.eql(.fromRaw(0))`) and extracts the raw value only where it is written to
 its wire key, so the gate holds with no suppression at those sites.
 
+## Text a person writes
+
+A colour and a key have a text form, for a theme, a table of key bindings and the help
+that shows them. `Color` and `Shortcut` carry `parse`, `format` and the `text_form`
+declaration a data format reads a scalar by, so each is a string wherever such a format
+meets it. One spelling is written and the usual ones are read, and every value written
+is read back as itself:
+
+- A colour is written `default`, by the name of its theme slot (`red`, `bright_red`), by
+  its palette index (`208`) or as `#ff8800`. A slot and the palette index of the same
+  number are two values and stay two. `grey` alone is refused: some programs call slot 7
+  so and others slot 8, and a guess would be a wrong colour nobody is told about.
+- A `Shortcut` is a `Key` and its `Modifiers`, as `KeyEvent.matches` takes them:
+  `ctrl+c`, `shift+tab`, `f5`. Every key and modifier the kitty protocol names has a
+  name here, and it is the tag's: `super+left_shift`, `caps_lock+media_play`. A
+  character no text shows is written by its codepoint, `U+200B`.
+- A letter under a modifier is read in lower case, since `Ctrl+C` is how people write the
+  key that is labelled C. The rare capital that a terminal itself reported under one is
+  written by its codepoint, so it is not lost to that rule.
+
+A refusal is an error that says what is wrong, and `fromText` says where, as a range of
+the text. Whether a key went down or came up is no part of a shortcut, as it is none of
+`matches`.
+
+## Through tmux and screen
+
+A multiplexer reads what a program writes and draws the result itself, so a picture or a
+clipboard write it does not know never reaches the terminal outside. Both pass on what
+stands inside a device control string: tmux behind `tmux;` with every `ESC` doubled, screen
+as it is, in strings of a bounded length.
+
+`Passthrough` is a `std.Io.Writer` that wraps what the other writers write, so there is no
+second set of them. Its buffer is the caller's and holds one sequence. Nothing goes out
+until a sequence is whole, and only a whole one does: a control string whose body holds
+no control, or a control sequence. Text, a string cut by an `ESC`, and one the buffer
+does not hold are refused by name. So bytes a stranger chose cannot end the wrapping and
+begin a sequence of their own, and a wrapped string is never left open.
+
+The multiplexers are listed from the program outwards, and one inside another is wrapped
+from the terminal inwards. Every layer is a small state over the bytes of the one it
+holds, with no buffer of its own; four may be nested, as each tmux doubles the `ESC`s
+of all it carries.
+
+## Settings of the screen
+
+Tab stops, the side margins, insert mode, the keypad and the two resets are writers like
+their neighbours, in `cursor` and `mode`. Those that move the cursor are counted in
+`cost`, because a renderer weighs a tab against a move.
+
+## Notices and the clipboard by type
+
+Two of kitty's protocols, OSC 99 and OSC 5522, share a shape: a list of `key=value`
+pairs, a `;` and a payload. `metadata.zig` reads it once for both. Each is a namespace,
+`notice` and `typed_clipboard`, because each has a command, options and answers of its
+own, and OSC 9, 777 and 52 stay what they are for the terminals that know only those.
+
+Text goes out in base64, which no byte of it can leave, so a notice's body may hold a
+newline and nothing has to be refused for being text. What the protocol splits on is
+refused where it would change the meaning: a button's label with the separator in it,
+a type with a space. An identifier is held to the protocol's alphabet. A notice always
+has one: a second notice with it replaces the first, and every answer names it.
+
+An answer borrows one slice, like the others, and `KeyParser` hands it back as a `Reply`.
+The clipboard's data arrives in packets that may cut one base64 stream anywhere, or pad
+each packet: `typed_clipboard.Decoder` reads both, keeping under three bytes between
+packets.
+
+OSC 7501 is not written: its document was not at hand when these were.
+
 ## Invariants
 
 - `KeyParser` owns no memory: `start <= end <= buffer.len`, the buffer meets
