@@ -85,6 +85,30 @@ The terminal answers on the input stream, and `KeyParser` hands it over as a `Re
 
 A later notice with the same `id` replaces it, and `notice.close` takes it back.
 
+### The clipboard by type
+
+```zig
+try morse.typed_clipboard.write(w, &.{
+    .{ .type = "image/png", .data = png },
+    .{ .type = "text/plain", .data = path },
+}, .{});
+try morse.typed_clipboard.request(w, &.{"image/png"}, .{});
+```
+
+The answers arrive as `Reply.typed_clipboard`, a packet at a time:
+
+```zig
+.typed_clipboard => |report| switch (report.status) {
+    .data => try contents.appendSlice(gpa, try decoder.decode(report.data(), &buffer)),
+    .done => try finished(),
+    .ok => {},
+    else => |why| try refused(why),
+},
+```
+
+Give `KeyParser` a buffer of `typed_clipboard.parser_buffer_len` bytes to hold them.
+`clipboardWrite` and `clipboardRequest` stay the way to a terminal that knows only text.
+
 ### Inside tmux or screen
 
 ```zig

@@ -8,9 +8,9 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Breaking
 
-- **`Reply` has a member more**, `notice`, and so has its tag, `std.meta.Tag(Reply)`; it is also reached as
-  `Event.reply`. A `switch` over a `Reply` needs a prong for it or an `else`. The answers it holds, OSC 99, were
-  `Event.unhandled` before.
+- **`Reply` has two members more**, `notice` and `typed_clipboard`, and so has its tag, `std.meta.Tag(Reply)`; it is
+  also reached as `Event.reply`. A `switch` over a `Reply` needs a prong for each or an `else`. The answers they hold,
+  OSC 99 and OSC 5522, were `Event.unhandled` before.
 
 ### Added
 
@@ -31,6 +31,10 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - `notice`, kitty's desktop notifications (OSC 99): `notice.show` with title, body, buttons, icon, urgency and expiry,
   `notice.close`, `notice.queryAlive` and `notice.query`. What the user did with one arrives as `Reply.notice`, or is
   read by `notice.parse`.
+- `typed_clipboard`, kitty's clipboard protocol (OSC 5522): `typed_clipboard.write` puts one thing on the clipboard in
+  several MIME types, `typed_clipboard.request` and `requestTypes` read it, and each answer arrives as
+  `Reply.typed_clipboard`. `typed_clipboard.Decoder` decodes the data a packet at a time. The mode `pasteTypes`
+  announces a paste by its types.
 
 ### Changed
 

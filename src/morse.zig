@@ -144,6 +144,9 @@ pub const parseClipboardReply = clipboard.parseClipboardReply;
 pub const decodeClipboard = clipboard.decodeClipboard;
 /// `decodeClipboard`'s buffer is shorter than the decoded payload.
 pub const DecodeClipboardError = clipboard.DecodeClipboardError;
+/// The clipboard by MIME type, pictures and files included, with an answer to
+/// every request: kitty's protocol, OSC 5522.
+pub const typed_clipboard = @import("typed_clipboard.zig");
 
 //=========================================================================
 // Notifications.
@@ -189,6 +192,9 @@ pub const applicationCursor = mode.applicationCursor;
 pub const originMode = mode.originMode;
 /// Left and right margins, which `sideMargins` sets, DECLRMM (mode 69).
 pub const leftRightMargins = mode.leftRightMargins;
+/// Pastes announced by the types they have rather than typed as text
+/// (mode 5522).
+pub const pasteTypes = mode.pasteTypes;
 /// Written characters push the rest of the row right, IRM.
 pub const insertMode = mode.insertMode;
 /// The numeric keypad's keys as sequences of their own, DECKPAM.
@@ -797,6 +803,7 @@ test {
     _ = @import("style.zig");
     _ = @import("tcap.zig");
     _ = @import("text.zig");
+    _ = @import("typed_clipboard.zig");
     _ = @import("utf8.zig");
     _ = @import("win32.zig");
 }
@@ -892,6 +899,11 @@ test "the root module re-exports what the README promises" {
     try progress(w, .{ .warning = 40 });
     try progress(w, .none);
     try notify9(w, "b");
+    try pasteTypes.set(w, true);
+    try typed_clipboard.write(w, &.{.{ .type = "text/plain", .data = "x" }}, .{});
+    try typed_clipboard.request(w, &.{"text/plain"}, .{});
+    try typed_clipboard.requestTypes(w, .{});
+    try std.testing.expect(typed_clipboard.parse("\x1b]5522;type=write:status=DONE\x07").?.status == .done);
     try notice.show(w, .{ .id = "n", .title = "t" });
     try notice.close(w, "n");
     try notice.queryAlive(w, "q");

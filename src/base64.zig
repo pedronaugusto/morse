@@ -1,8 +1,8 @@
 //! Padded standard base64, in the one shape this package needs it: encoded
 //! straight into a writer, and decoded into a buffer the caller owns.
 //!
-//! Three sequences carry base64 payloads — the OSC 52 clipboard, the kitty
-//! graphics transmit and iTerm2's inline file — and they carry a lot of it: a
+//! Sequences that carry base64 payloads — the clipboard's two, the kitty
+//! graphics transmit and iTerm2's inline file — carry a lot of it: a
 //! clipboard is as long as whatever the user copied and an image is a
 //! megabyte. So the encoder writes into the writer's own buffer, and the
 //! decoder writes into memory the caller already had.
@@ -145,6 +145,72 @@ pub fn decode(data: []const u8, out: []u8) error{NoSpaceLeft}![]u8 {
     return out[0..len];
 }
 
+/// Decodes base64 that arrives in pieces: one padded text cut anywhere, or
+/// several padded texts one behind the other, or both. Between pieces it
+/// holds less than one group of four characters.
+pub const Decoder = struct {
+    /// Private: the bits read and not yet written, in the low `bits` bits.
+    accumulator: u32 = 0,
+    /// Private: how many there are, under eight.
+    bits: u8 = 0,
+    /// Private: how many characters of the open group were read.
+    characters: u8 = 0,
+    /// Private: how many `=` of the open group were read.
+    padding: u8 = 0,
+    /// Private: whether something that is no base64 was read.
+    failed: bool = false,
+
+    /// Why a piece was not decoded.
+    pub const Error = error{
+        /// It is no base64: a character outside the alphabet, padding where
+        /// none belongs, or bits set that padding throws away. The decoder
+        /// stays failed.
+        InvalidBase64,
+        /// `out` is shorter than `maxLen` of the piece. Nothing was read.
+        NoSpaceLeft,
+    };
+
+    /// The most bytes a piece of `len` characters decodes to, whatever the
+    /// decoder holds.
+    pub fn maxLen(len: usize) usize {
+        return len - len / 4;
+    }
+
+    /// Decodes the next piece into `out`, which has room for `maxLen` of it,
+    /// and returns what was written. `data` and `out` must not overlap.
+    pub fn decode(d: *Decoder, data: []const u8, out: []u8) Error![]u8 {
+        if (d.failed) return error.InvalidBase64;
+        if (out.len < maxLen(data.len)) return error.NoSpaceLeft;
+        errdefer d.failed = true;
+        var n: usize = 0;
+        for (data) |c| {
+            if (c == '=') {
+                const dropped = (@as(u32, 1) << @intCast(d.bits)) - 1;
+                if (d.characters < 2 or d.accumulator & dropped != 0) return error.InvalidBase64;
+                d.padding += 1;
+            } else {
+                if (d.padding != 0 or index[c] == invalid) return error.InvalidBase64;
+                d.accumulator = (d.accumulator << 6) | index[c];
+                d.bits += 6;
+                d.characters += 1;
+                if (d.bits >= 8) {
+                    d.bits -= 8;
+                    out[n] = @truncate(d.accumulator >> @intCast(d.bits));
+                    n += 1;
+                }
+            }
+            if (d.characters + d.padding == 4) d.* = .{};
+        }
+        return out[0..n];
+    }
+
+    /// Whether everything read so far is whole: no group is open, and
+    /// nothing failed. For the end of the text.
+    pub fn isWhole(d: Decoder) bool {
+        return !d.failed and d.characters == 0;
+    }
+};
+
 test "the encoder agrees with the standard library at every tail length" {
     const plain = "the quick brown fox jumps over the lazy dog";
     for (0..plain.len + 1) |len| {
@@ -258,4 +324,50 @@ comptime {
     aegis.assert.invariant(alphabet.len == 64, "alphabet.len == 64");
     aegis.assert.invariant(index.len == 256, "index.len == 256");
     for (alphabet, 0..) |char, i| aegis.assert.invariant(index[char] == i, "index[char] == i");
+}
+
+test "base64 in pieces decodes to what it decodes to whole, wherever it is cut" {
+    const plain = "the quick brown fox";
+    for (0..plain.len + 1) |len| {
+        var encoded: [encodedLen(plain.len)]u8 = undefined;
+        const text = std.base64.standard.Encoder.encode(&encoded, plain[0..len]);
+        for (0..text.len + 1) |first| for (first..text.len + 1) |second| {
+            var d: Decoder = .{};
+            var got: [plain.len + 4]u8 = undefined;
+            var n: usize = 0;
+            for ([_][]const u8{ text[0..first], text[first..second], text[second..] }) |piece| {
+                var out: [32]u8 = undefined;
+                const bytes = try d.decode(piece, out[0..Decoder.maxLen(piece.len)]);
+                @memcpy(got[n..][0..bytes.len], bytes);
+                n += bytes.len;
+            }
+            try std.testing.expect(d.isWhole());
+            try std.testing.expectEqualStrings(plain[0..len], got[0..n]);
+        };
+    }
+}
+
+test "padded texts one behind the other decode as one" {
+    var d: Decoder = .{};
+    var out: [16]u8 = undefined;
+    // "a" is YQ==, "bc" YmM= and "def" ZGVm.
+    try std.testing.expectEqualStrings("abcdef", try d.decode("YQ==YmM=ZGVm", &out));
+    try std.testing.expect(d.isWhole());
+}
+
+test "a decoder refuses what is no base64 and stays failed" {
+    for ([_][]const u8{ "=", "Y=", "YQ=a", "YR==", "YmN=", "Y Q=", "YQ==\n", "YQ-_" }) |bad| {
+        var d: Decoder = .{};
+        var out: [16]u8 = undefined;
+        try std.testing.expectError(error.InvalidBase64, d.decode(bad, &out));
+        try std.testing.expectError(error.InvalidBase64, d.decode("YQ==", &out));
+        try std.testing.expect(!d.isWhole());
+    }
+    var cut: Decoder = .{};
+    var out: [16]u8 = undefined;
+    try std.testing.expectError(error.NoSpaceLeft, cut.decode("ZGVm", out[0..2]));
+    try std.testing.expectEqualStrings("d", try cut.decode("ZG", &out));
+    try std.testing.expect(!cut.isWhole());
+    try std.testing.expectEqualStrings("ef", try cut.decode("Vm", &out));
+    try std.testing.expect(cut.isWhole());
 }

@@ -32,6 +32,7 @@ const notices = @import("notice.zig");
 const query = @import("query.zig");
 const sixels = @import("sixel.zig");
 const tcap = @import("tcap.zig");
+const typed_clipboards = @import("typed_clipboard.zig");
 
 /// An answer the terminal sent, read.
 pub const Reply = union(enum) {
@@ -80,6 +81,9 @@ pub const Reply = union(enum) {
     /// What became of a notice, or what the terminal can do with one
     /// (OSC 99). Borrowed.
     notice: notices.Report,
+    /// One packet of what the terminal answers about the clipboard by type,
+    /// or announces of a paste (OSC 5522). Borrowed.
+    typed_clipboard: typed_clipboards.Report,
 
     /// Bytes needed to keep this reply independently of its input buffer.
     pub fn copySize(reply: Reply) framing.ByteCount {
@@ -106,6 +110,7 @@ pub const Reply = union(enum) {
             .clipboard => |*r| r.data = kept,
             .extra_cursors => |*r| r.blocks = kept,
             .notice => |*r| r.packet.body = kept,
+            .typed_clipboard => |*r| r.packet.body = kept,
             else => {},
         }
         return result;
@@ -119,6 +124,7 @@ pub const Reply = union(enum) {
             .clipboard => |r| r.data,
             .extra_cursors => |r| r.blocks,
             .notice => |r| r.packet.body,
+            .typed_clipboard => |r| r.packet.body,
             else => "",
         };
     }
@@ -143,6 +149,7 @@ pub const Reply = union(enum) {
         if (tcap.parseCapabilityReply(bytes)) |r| return .{ .capability = r };
         if (clipboard.parseClipboardReply(bytes)) |r| return .{ .clipboard = r };
         if (notices.parse(bytes)) |r| return .{ .notice = r };
+        if (typed_clipboards.parse(bytes)) |r| return .{ .typed_clipboard = r };
         // Before the support reply, which `CSI > 100 SP q` is spelled like.
         if (multicursor.parseExtraCursors(bytes)) |r| return .{ .extra_cursors = r };
         if (multicursor.parseExtraCursorSupport(bytes)) |r| return .{ .extra_cursor_support = r };
@@ -173,6 +180,7 @@ test "every answer this package asks for reads as the one reply it is" {
         .{ .bytes = "\x1b]52;;aGk=\x07", .tag = .clipboard },
         .{ .bytes = "\x1b]99;i=n;2\x1b\\", .tag = .notice },
         .{ .bytes = "\x1b]99;i=n:p=close;\x1b\\", .tag = .notice },
+        .{ .bytes = "\x1b]5522;type=read:status=DONE\x1b\\", .tag = .typed_clipboard },
         .{ .bytes = "\x1b[>1;2;3;29;30;40;100;101 q", .tag = .extra_cursor_support },
         .{ .bytes = "\x1b[>1;100 q", .tag = .extra_cursor_support },
         .{ .bytes = "\x1b[> q", .tag = .extra_cursor_support },
@@ -207,6 +215,7 @@ test "Reply.copy keeps every borrowed arm after its source is overwritten" {
         "\x1b]52;c;aGk=\x07",
         "\x1b[>100;0:2:3:4 q",
         "\x1b]99;i=q:p=alive;a,b\x1b\\",
+        "\x1b]5522;type=read:status=DATA:mime=YS9i;aGk=\x1b\\",
     };
     for (cases) |bytes| {
         var source: [128]u8 = undefined;
@@ -238,7 +247,7 @@ test "Reply.copy keeps every borrowed arm after its source is overwritten" {
 
 test "fuzz reading a reply: any sequence is one reply or none, and what it borrows lies inside it" {
     const fuzz = @import("shakedown");
-    const examples = [_][]const u8{ "\x1b[?2026;2$y", "\x1b[>1;4000;29c", "\x1bP>|ghostty 1.3\x1b\\", "\x1b]4;1;rgb:f3/8b/a8\x1b\\", "\x1b_Gi=7;EBADPNG:bad\x1b\\", "\x1b]52;c;aGk=\x07", "\x1b]99;i=n;2\x1b\\" };
+    const examples = [_][]const u8{ "\x1b[?2026;2$y", "\x1b[>1;4000;29c", "\x1bP>|ghostty 1.3\x1b\\", "\x1b]4;1;rgb:f3/8b/a8\x1b\\", "\x1b_Gi=7;EBADPNG:bad\x1b\\", "\x1b]52;c;aGk=\x07", "\x1b]99;i=n;2\x1b\\", "\x1b]5522;type=read:status=DATA:mime=YS9i;aGk=\x1b\\" };
     const property = struct {
         fn holds(bytes: []const u8) !void {
             const reply = Reply.parse(bytes) orelse return;

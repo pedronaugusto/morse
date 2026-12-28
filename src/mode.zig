@@ -219,6 +219,13 @@ pub const originMode = PrivateMode(6);
 /// Turned off, the margins are the screen's edges again.
 pub const leftRightMargins = PrivateMode(69);
 
+/// Pastes announced by type (mode 5522, kitty's clipboard protocol). On, a
+/// paste arrives as the types the clipboard has, a
+/// `Reply.typed_clipboard`, rather than as its text; `typed_clipboard.request`
+/// then asks for one, with the password the announcement came with. While it
+/// is on it goes before `bracketedPaste`.
+pub const pasteTypes = PrivateMode(5522);
+
 /// Insert mode, IRM, the ANSI mode 4: `CSI 4 h` or `CSI 4 l` (ECMA-48,
 /// 7.2.10). On, a written character pushes the rest of its row right; off,
 /// which is the default, it takes the place of what was there.
@@ -693,6 +700,7 @@ test "every named mode carries the number it documents" {
     try std.testing.expectEqual(@as(u16, 1), applicationCursor.number);
     try std.testing.expectEqual(@as(u16, 6), originMode.number);
     try std.testing.expectEqual(@as(u16, 69), leftRightMargins.number);
+    try std.testing.expectEqual(@as(u16, 5522), pasteTypes.number);
 }
 
 test "insert mode, the keypad and the resets write the sequences they document" {
@@ -727,7 +735,7 @@ test "the named modes write the sequences they document" {
 }
 
 test "every named mode writes what setMode writes with its number" {
-    const named = .{ altScreen, bracketedPaste, syncOutput, focusEvents, cursorVisible, unicodeCore, inBandResize, win32Input, colorScheme, autoWrap, applicationCursor, originMode, leftRightMargins };
+    const named = .{ altScreen, bracketedPaste, syncOutput, focusEvents, cursorVisible, unicodeCore, inBandResize, win32Input, colorScheme, autoWrap, applicationCursor, originMode, leftRightMargins, pasteTypes };
     inline for (named) |mode| for ([_]bool{ true, false }) |on| {
         var spelled: [16]u8 = undefined;
         var by_name: Writer = .fixed(&spelled);
