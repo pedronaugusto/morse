@@ -24,7 +24,7 @@ const Writer = std.Io.Writer;
 /// Why a notice was not written. Nothing has gone out for the last two.
 pub const Error = Writer.Error || error{
     /// An identifier is empty or holds more than letters, digits, `-`, `_`,
-    /// `+` and `.`.
+    /// `+` and `.`, or a notice's is `0`.
     InvalidIdentifier,
     /// A button's label is empty or holds U+2028, which parts the labels.
     InvalidButton,
@@ -54,7 +54,8 @@ pub const When = enum {
 /// know, and the desktop shows as much of it as it can.
 pub const Notice = struct {
     /// Which notice this is, by the program's own name for it: letters,
-    /// digits, `-`, `_`, `+` and `.`. One that is showing is replaced.
+    /// digits, `-`, `_`, `+` and `.`. One that is showing is replaced. Not
+    /// `0`, by which a terminal reports on notices that have no name.
     id: []const u8,
     /// The title. A notice without one is shown by its body.
     title: []const u8 = "",
@@ -109,7 +110,7 @@ const button_separator = "\u{2028}";
 /// base64 ST`, and an empty packet ends the notice: until then the terminal
 /// shows nothing. No text is allocated for or copied whole.
 pub fn show(w: *Writer, notice: Notice) Error!void {
-    if (!metadata.isIdentifier(notice.id)) return error.InvalidIdentifier;
+    if (!metadata.isIdentifier(notice.id) or std.mem.eql(u8, notice.id, "0")) return error.InvalidIdentifier;
     if (notice.icon_key.len != 0 and !metadata.isIdentifier(notice.icon_key)) return error.InvalidIdentifier;
     for (notice.buttons) |label| {
         if (label.len == 0 or std.mem.find(u8, label, button_separator) != null) return error.InvalidButton;
@@ -477,6 +478,7 @@ test "a bad identifier and a bad button are refused before anything is written" 
         try testing.expectError(error.InvalidIdentifier, query(w, id));
         if (id.len != 0) try testing.expectError(error.InvalidIdentifier, show(w, .{ .id = "a", .icon_key = id }));
     }
+    try testing.expectError(error.InvalidIdentifier, show(w, .{ .id = "0" }));
     try testing.expectError(error.InvalidButton, show(w, .{ .id = "a", .buttons = &.{""} }));
     try testing.expectError(error.InvalidButton, show(w, .{ .id = "a", .buttons = &.{ "ok", "a\u{2028}b" } }));
     try testing.expectEqualStrings("", out.written());
