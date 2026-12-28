@@ -180,6 +180,20 @@ pub const sixelCursorRight = mode.sixelCursorRight;
 pub const win32Input = mode.win32Input;
 /// Auto-wrap at the last column, DECAWM (mode 7).
 pub const autoWrap = mode.autoWrap;
+/// Arrows, Home and End as `SS3` sequences, DECCKM (mode 1).
+pub const applicationCursor = mode.applicationCursor;
+/// Cursor positions counted from the scrolling region, DECOM (mode 6).
+pub const originMode = mode.originMode;
+/// Left and right margins, which `sideMargins` sets, DECLRMM (mode 69).
+pub const leftRightMargins = mode.leftRightMargins;
+/// Written characters push the rest of the row right, IRM.
+pub const insertMode = mode.insertMode;
+/// The numeric keypad's keys as sequences of their own, DECKPAM.
+pub const applicationKeypad = mode.applicationKeypad;
+/// How much `terminalReset` puts back.
+pub const Reset = mode.Reset;
+/// Puts the terminal's settings, or all of it, back to the start.
+pub const terminalReset = mode.terminalReset;
 /// Unasked reports when the terminal's palette turns light or dark
 /// (mode 2031).
 pub const colorScheme = mode.colorScheme;
@@ -338,6 +352,20 @@ pub const clearScreen = cursor.clearScreen;
 pub const scrollRegion = cursor.scrollRegion;
 /// Puts the whole screen back as the scroll region.
 pub const scrollRegionReset = cursor.scrollRegionReset;
+/// Sets the columns scrolling is confined to, DECSLRM.
+pub const sideMargins = cursor.sideMargins;
+/// Moves the cursor right by tab stops, CHT.
+pub const tabForward = cursor.tabForward;
+/// Moves the cursor left by tab stops, CBT.
+pub const tabBackward = cursor.tabBackward;
+/// Puts a tab stop at the cursor's column, HTS.
+pub const tabStopSet = cursor.tabStopSet;
+/// Which tab stops `tabStopClear` takes away.
+pub const TabStops = cursor.TabStops;
+/// Takes one tab stop or all of them away, TBC.
+pub const tabStopClear = cursor.tabStopClear;
+/// Puts a tab stop at every eighth column again, DECST8C.
+pub const tabStopsReset = cursor.tabStopsReset;
 /// Scrolls the region up, bringing blank rows in at the bottom.
 pub const scrollUp = cursor.scrollUp;
 /// Scrolls the region down, bringing blank rows in at the top.
@@ -482,6 +510,18 @@ pub const cost = struct {
     pub const scrollRegion = cursor.cost.scrollRegion;
     /// `scrollRegionReset`.
     pub const scrollRegionReset = cursor.cost.scrollRegionReset;
+    /// `sideMargins`.
+    pub const sideMargins = cursor.cost.sideMargins;
+    /// `tabForward`.
+    pub const tabForward = cursor.cost.tabForward;
+    /// `tabBackward`.
+    pub const tabBackward = cursor.cost.tabBackward;
+    /// `tabStopSet`.
+    pub const tabStopSet = cursor.cost.tabStopSet;
+    /// `tabStopClear`.
+    pub const tabStopClear = cursor.cost.tabStopClear;
+    /// `tabStopsReset`.
+    pub const tabStopsReset = cursor.cost.tabStopsReset;
     /// `scrollUp`.
     pub const scrollUp = cursor.cost.scrollUp;
     /// `scrollDown`.
@@ -909,6 +949,20 @@ test "the root module re-exports what the README promises" {
     try clearScreen(w, .all);
     try scrollRegion(w, 1, 2);
     try scrollRegionReset(w);
+    try leftRightMargins.set(w, true);
+    try sideMargins(w, 1, 2);
+    try tabForward(w, 1);
+    try tabBackward(w, 1);
+    try tabStopSet(w);
+    const every_stop: TabStops = .all;
+    try tabStopClear(w, every_stop);
+    try tabStopsReset(w);
+    try applicationCursor.set(w, false);
+    try originMode.set(w, false);
+    try insertMode(w, false);
+    try applicationKeypad(w, false);
+    const reset_kind: Reset = .soft;
+    try terminalReset(w, reset_kind);
     try scrollUp(w, 1);
     try scrollDown(w, 1);
     try insertLines(w, 1);

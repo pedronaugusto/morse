@@ -315,6 +315,69 @@ pub fn deleteLines(w: *Writer, n: u32) Writer.Error!void {
     try csiCount(w, n, 'M');
 }
 
+/// Sets the scrolling region's columns to `left` through `right`, DECSLRM:
+/// `CSI left ; right s` (xterm's ctlseqs, "Set left and right margins").
+///
+/// Columns count from 1 and both ends are inside. It does this only while
+/// `leftRightMargins` (mode 69) is on: with the mode off a terminal reads
+/// the same final byte as saving the cursor. `right` must be greater than
+/// `left`, or the terminal ignores the sequence. Like `scrollRegion` it
+/// moves the cursor to the top-left. With both set, what scrolls is a
+/// rectangle, so a pane beside another scrolls without being drawn again.
+///
+/// Turning mode 69 off gives the margins their whole width back.
+pub fn sideMargins(w: *Writer, left: u32, right: u32) Writer.Error!void {
+    try csi2(w, left, right, 's');
+}
+
+/// Moves the cursor right to the `n`th tab stop from where it is, CHT:
+/// `CSI n I` (ECMA-48, 8.3.10). Stops at the last column when there are not
+/// that many. It erases nothing, as a `HT` erases nothing.
+pub fn tabForward(w: *Writer, n: u32) Writer.Error!void {
+    try csiCount(w, n, 'I');
+}
+
+/// Moves the cursor left to the `n`th tab stop before it, CBT: `CSI n Z`
+/// (ECMA-48, 8.3.7). Stops at column 1.
+pub fn tabBackward(w: *Writer, n: u32) Writer.Error!void {
+    try csiCount(w, n, 'Z');
+}
+
+/// Puts a tab stop at the cursor's column, HTS: `ESC H` (ECMA-48, 8.3.62).
+///
+/// Tab stops are the terminal's and outlive the program: `tabStopsReset`
+/// puts back the usual ones.
+pub fn tabStopSet(w: *Writer) Writer.Error!void {
+    try escape(w, 'H');
+}
+
+/// Which tab stops `tabStopClear` takes away. The values are the parameter
+/// `CSI g` takes.
+pub const TabStops = enum(u8) {
+    /// The one at the cursor's column, if there is one.
+    here = 0,
+    /// Every one there is.
+    all = 3,
+};
+
+/// Takes tab stops away, TBC: `CSI which g` (ECMA-48, 8.3.154).
+pub fn tabStopClear(w: *Writer, which: TabStops) Writer.Error!void {
+    try csi1(w, @backingInt(which), 'g');
+}
+
+/// Puts a tab stop at every eighth column and nowhere else, DECST8C:
+/// `CSI ? 5 W` (xterm's ctlseqs, "Reset tab stops to start with column 9,
+/// every 8 columns"). The state a terminal starts in, for terminals that
+/// know it; the others ignore it.
+pub fn tabStopsReset(w: *Writer) Writer.Error!void {
+    try spellTabStopsReset(w);
+}
+
+/// The bytes of `tabStopsReset`, into a `*Writer` or a `*seq.Count`.
+fn spellTabStopsReset(w: anytype) !void {
+    try w.writeAll(seq.csi ++ "?5W");
+}
+
 /// How many bytes each writer in this file writes, given the same arguments
 /// less the writer, without writing them.
 ///
@@ -402,6 +465,36 @@ pub const cost = struct {
     /// `scrollRegionReset`.
     pub fn scrollRegionReset() usize {
         return seq.count(csi0, .{'r'});
+    }
+
+    /// `sideMargins`.
+    pub fn sideMargins(left: u32, right: u32) usize {
+        return seq.count(csi2, .{ left, right, 's' });
+    }
+
+    /// `tabForward`.
+    pub fn tabForward(n: u32) usize {
+        return seq.count(csiCount, .{ n, 'I' });
+    }
+
+    /// `tabBackward`.
+    pub fn tabBackward(n: u32) usize {
+        return seq.count(csiCount, .{ n, 'Z' });
+    }
+
+    /// `tabStopSet`.
+    pub fn tabStopSet() usize {
+        return seq.count(escape, .{'H'});
+    }
+
+    /// `tabStopClear`.
+    pub fn tabStopClear(which: TabStops) usize {
+        return seq.count(csi1, .{ @backingInt(which), 'g' });
+    }
+
+    /// `tabStopsReset`.
+    pub fn tabStopsReset() usize {
+        return seq.count(spellTabStopsReset, .{});
     }
 
     /// `scrollUp`.
@@ -528,6 +621,29 @@ test "scrolling and line editing write the final bytes they document" {
     try std.testing.expectEqualStrings("\x1b[1S\x1b[2T\x1b[3L\x1b[4M", out.written());
 }
 
+test "tab stops are set, taken away and walked, and the side margins set" {
+    var out: Writer.Allocating = .init(std.testing.allocator);
+    defer out.deinit();
+    const w = &out.writer;
+
+    try tabStopClear(w, .all);
+    try tabStopSet(w);
+    try tabStopClear(w, .here);
+    try tabForward(w, 2);
+    try tabBackward(w, 1);
+    try tabForward(w, 0);
+    try tabBackward(w, 0);
+    try tabStopsReset(w);
+    try sideMargins(w, 20, 60);
+    try std.testing.expectEqualStrings("\x1b[3g\x1bH\x1b[0g\x1b[2I\x1b[1Z\x1b[?5W\x1b[20;60s", out.written());
+    inline for (std.meta.tags(TabStops)) |which| {
+        var buffer: [8]u8 = undefined;
+        var one: Writer = .fixed(&buffer);
+        try tabStopClear(&one, which);
+        try std.testing.expectEqual(one.buffered().len, cost.tabStopClear(which));
+    }
+}
+
 test "a count is written as given up to the largest, and a position even at zero" {
     var out: Writer.Allocating = .init(std.testing.allocator);
     defer out.deinit();
@@ -605,6 +721,8 @@ test "a count of zero writes nothing and costs nothing, a position of zero is wr
         .{ .write = deleteChars, .count = cost.deleteChars },
         .{ .write = eraseChars, .count = cost.eraseChars },
         .{ .write = deleteLines, .count = cost.deleteLines },
+        .{ .write = tabForward, .count = cost.tabForward },
+        .{ .write = tabBackward, .count = cost.tabBackward },
     };
     for (counts) |case| {
         var out: Writer.Allocating = .init(std.testing.allocator);
@@ -665,6 +783,8 @@ test "every cost is the length its writer writes, on any arguments" {
         .{ .write = deleteChars, .count = cost.deleteChars },
         .{ .write = eraseChars, .count = cost.eraseChars },
         .{ .write = deleteLines, .count = cost.deleteLines },
+        .{ .write = tabForward, .count = cost.tabForward },
+        .{ .write = tabBackward, .count = cost.tabBackward },
     };
 
     const property = struct {
@@ -681,6 +801,9 @@ test "every cost is the length its writer writes, on any arguments" {
             var region: Writer = .fixed(&buffer);
             try scrollRegion(&region, a, b);
             try std.testing.expectEqual(region.buffered().len, cost.scrollRegion(a, b));
+            var sides: Writer = .fixed(&buffer);
+            try sideMargins(&sides, a, b);
+            try std.testing.expectEqual(sides.buffered().len, cost.sideMargins(a, b));
         }
 
         fn body(_: void, case: *fuzz.Case) !void {
@@ -705,6 +828,8 @@ test "every cost is the length its writer writes, on any arguments" {
         .{ .write = cursorSave, .count = cost.cursorSave },
         .{ .write = cursorRestore, .count = cost.cursorRestore },
         .{ .write = scrollRegionReset, .count = cost.scrollRegionReset },
+        .{ .write = tabStopSet, .count = cost.tabStopSet },
+        .{ .write = tabStopsReset, .count = cost.tabStopsReset },
     };
     for (none) |case| {
         var w: Writer = .fixed(&buffer);

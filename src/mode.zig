@@ -204,6 +204,63 @@ pub const colorScheme = PrivateMode(2031);
 /// the glyph lands where it was asked for.
 pub const autoWrap = PrivateMode(7);
 
+/// Application cursor keys, DECCKM (mode 1). On, the unmodified arrows, Home
+/// and End arrive as `SS3` sequences, `ESC O A`, rather than as `CSI A`.
+/// Off is the default. `KeyParser` reads both.
+pub const applicationCursor = PrivateMode(1);
+
+/// Origin mode, DECOM (mode 6). On, a cursor position counts from the
+/// top-left of the scrolling region and the cursor cannot leave the region;
+/// off, which is the default, it counts from the screen's. Either way the
+/// cursor goes to the position 1, 1 of the new counting.
+pub const originMode = PrivateMode(6);
+
+/// Left and right margins, DECLRMM (mode 69). On, `sideMargins` sets them.
+/// Turned off, the margins are the screen's edges again.
+pub const leftRightMargins = PrivateMode(69);
+
+/// Insert mode, IRM, the ANSI mode 4: `CSI 4 h` or `CSI 4 l` (ECMA-48,
+/// 7.2.10). On, a written character pushes the rest of its row right; off,
+/// which is the default, it takes the place of what was there.
+///
+/// It is no DEC private mode and has no `number`: `queryMode` asks for the
+/// private modes and would ask for another one.
+pub fn insertMode(w: *Writer, on: bool) Writer.Error!void {
+    try w.writeAll(if (on) seq.csi ++ "4h" else seq.csi ++ "4l");
+}
+
+/// The application keypad: DECKPAM, `ESC =`, on; DECKPNM, `ESC >`, off
+/// (xterm's ctlseqs, "Application Keypad" and "Normal Keypad"). On, the
+/// numeric keypad sends sequences of its own rather than the digits and signs
+/// printed on it, so a program tells its keys from the main ones. The kitty
+/// keyboard protocol does so without it.
+pub fn applicationKeypad(w: *Writer, on: bool) Writer.Error!void {
+    try w.writeAll(if (on) &[_]u8{ seq.esc, '=' } else &[_]u8{ seq.esc, '>' });
+}
+
+/// How much `terminalReset` puts back.
+pub const Reset = enum {
+    /// DECSTR, `CSI ! p`: the settings, and nothing on the screen. The
+    /// cursor shows, insert and origin mode are off, the margins are the
+    /// screen's edges, the keypad and cursor keys are normal and the style is
+    /// the default. The modes newer than it, the mouse and bracketed paste
+    /// among them, stay in some terminals.
+    soft,
+    /// RIS, `ESC c`: everything, as when the terminal was opened. The screen
+    /// goes, and in most terminals the scrollback with it.
+    full,
+};
+
+/// Resets the terminal (xterm's ctlseqs, "Soft terminal reset (DECSTR)" and
+/// "Full Reset (RIS)"). For a program that repairs a terminal another left
+/// behind; one that leaves turns off what it turned on.
+pub fn terminalReset(w: *Writer, how: Reset) Writer.Error!void {
+    try w.writeAll(switch (how) {
+        .soft => seq.csi ++ "!p",
+        .full => &[_]u8{ seq.esc, 'c' },
+    });
+}
+
 /// Which mouse reports a program wants: what the pointer reports, and how
 /// the report is spelled.
 ///
@@ -633,6 +690,23 @@ test "every named mode carries the number it documents" {
     try std.testing.expectEqual(@as(u16, 1004), focusEvents.number);
     try std.testing.expectEqual(@as(u16, 25), cursorVisible.number);
     try std.testing.expectEqual(@as(u16, 2027), unicodeCore.number);
+    try std.testing.expectEqual(@as(u16, 1), applicationCursor.number);
+    try std.testing.expectEqual(@as(u16, 6), originMode.number);
+    try std.testing.expectEqual(@as(u16, 69), leftRightMargins.number);
+}
+
+test "insert mode, the keypad and the resets write the sequences they document" {
+    var out: Writer.Allocating = .init(std.testing.allocator);
+    defer out.deinit();
+    const w = &out.writer;
+
+    try insertMode(w, true);
+    try insertMode(w, false);
+    try applicationKeypad(w, true);
+    try applicationKeypad(w, false);
+    try terminalReset(w, .soft);
+    try terminalReset(w, .full);
+    try std.testing.expectEqualStrings("\x1b[4h\x1b[4l\x1b=\x1b>\x1b[!p\x1bc", out.written());
 }
 
 test "the named modes write the sequences they document" {
@@ -653,7 +727,7 @@ test "the named modes write the sequences they document" {
 }
 
 test "every named mode writes what setMode writes with its number" {
-    const named = .{ altScreen, bracketedPaste, syncOutput, focusEvents, cursorVisible, unicodeCore, inBandResize, win32Input, colorScheme, autoWrap };
+    const named = .{ altScreen, bracketedPaste, syncOutput, focusEvents, cursorVisible, unicodeCore, inBandResize, win32Input, colorScheme, autoWrap, applicationCursor, originMode, leftRightMargins };
     inline for (named) |mode| for ([_]bool{ true, false }) |on| {
         var spelled: [16]u8 = undefined;
         var by_name: Writer = .fixed(&spelled);
