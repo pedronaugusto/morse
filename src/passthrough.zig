@@ -125,8 +125,9 @@ pub const Passthrough = struct {
     /// screen is `&.{ .tmux, .screen }`.
     ///
     /// `buffer` holds one sequence at a time and must be as long as the
-    /// longest: 4352 bytes for anything `graphics` writes. It has at least
-    /// `min_buffer` bytes, and `through` at most `depth_max` members.
+    /// longest: 4352 bytes for anything `graphics` writes and
+    /// `typed_clipboard.parser_buffer_len` for the clipboard by type. It has
+    /// at least `min_buffer` bytes, and `through` at most `depth_max` members.
     pub fn init(outer: *Writer, through: []const Multiplexer, buffer: []u8) Passthrough {
         aegis.assert.invariant(through.len <= depth_max, "through.len <= depth_max");
         aegis.assert.invariant(buffer.len >= min_buffer, "buffer.len >= min_buffer");
@@ -314,6 +315,7 @@ const clipboard = @import("clipboard.zig");
 const graphics = @import("graphics.zig");
 const iterm = @import("iterm.zig");
 const osc = @import("osc.zig");
+const typed_clipboard = @import("typed_clipboard.zig");
 const corpus = @import("shakedown").corpus;
 
 /// What a multiplexer sends on for `input`, by the rules of its own parser:
@@ -461,7 +463,11 @@ test "every sequence arrives whole through every nesting" {
     var text: [300]u8 = @splat('x');
     for (240..260) |len| try osc.workingDirectory(w, text[0..len]);
 
-    var buffer: [4352]u8 = undefined;
+    // The clipboard by type is wrapped too, in the buffer the documentation
+    // names for it.
+    try typed_clipboard.write(w, &.{.{ .type = "image/png", .data = &(pixels ++ pixels) }}, .{ .id = "w" });
+
+    var buffer: [typed_clipboard.parser_buffer_len]u8 = undefined;
     for (nestings) |through| try expectArrives(through, sequences.written(), &buffer);
     try expectArrives(&.{ .tmux, .tmux }, "\x1b]2;caf\u{e9} \u{15b}\x07", &buffer);
 }

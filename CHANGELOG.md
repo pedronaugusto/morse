@@ -24,7 +24,8 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   from a `KeyEvent`.
 - `Passthrough`, a `std.Io.Writer` that sends what any writer of this package writes to the terminal outside tmux or
   GNU screen, one inside the other included. A sequence is held in the caller's buffer until it is whole; anything that
-  is no whole sequence is refused and nothing of it goes out. `Multiplexer` names the two.
+  is no whole sequence, or through screen not all ASCII, is refused and nothing of it goes out. `Multiplexer` names the
+  two.
 - Settings of the screen: tab stops (`tabStopSet`, `tabStopClear`, `tabStopsReset`) and moves by them (`tabForward`,
   `tabBackward`), the side margins (`sideMargins` with the mode `leftRightMargins`), `originMode`, `applicationCursor`,
   `insertMode`, `applicationKeypad`, and `terminalReset`, soft or full. Those of `cursor.zig` have their `cost`.
