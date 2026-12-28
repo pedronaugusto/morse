@@ -216,7 +216,7 @@ fn writePayload(w: *Writer, notice: Notice, comptime kind: []const u8, joined: m
         try w.writeAll(seq.st);
         if (last) return;
         held = filled - cut;
-        std.mem.copyForwards(u8, block[0..held], block[cut..filled]);
+        @memmove(block[0..held], block[cut..filled]);
     }
 }
 

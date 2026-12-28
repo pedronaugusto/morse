@@ -441,7 +441,7 @@ test "data, its type and every status are read" {
     };
     for (cases) |case| {
         var bytes: [64]u8 = undefined;
-        const report = parse(try std.fmt.bufPrint(&bytes, "\x1b]5522;type=write:status={s}\x1b\\", .{case.name})).?;
+        const report = parse(try std.mem.print(&bytes, "\x1b]5522;type=write:status={s}\x1b\\", .{case.name})).?;
         try testing.expectEqual(case.status, report.status);
         try testing.expectEqual(Report.Operation.write, report.operation);
     }

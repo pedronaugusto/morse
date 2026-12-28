@@ -327,10 +327,7 @@ fn shortcutText(s: Shortcut, buffer: []u8) ![]const u8 {
 fn expectRoundTrip(s: Shortcut) !void {
     var buffer: [Shortcut.max_text_len]u8 = undefined;
     const text = try shortcutText(s, &buffer);
-    const back = Shortcut.parse(text) catch |err| {
-        std.debug.print("\"{s}\" was written and is refused: {t}\n", .{ text, err });
-        return err;
-    };
+    const back = try Shortcut.parse(text);
     try testing.expectEqual(s, back);
 }
 
