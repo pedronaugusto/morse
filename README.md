@@ -49,16 +49,19 @@ const mouse = (events.next() orelse return error.MissingMouse).mouse;
 ```
 <!-- END GENERATED -->
 
-### Colours in a configuration
+### Colours and keys in a configuration
 
 ```zig
 const accent = try morse.Color.parse("#ff8800"); // or "bright_red", "208", "default"
 try morse.setStyle(w, .{ .fg = accent });
-try w.print("accent = {f}", .{accent});
+
+const save = try morse.Shortcut.parse("Ctrl+S"); // or "shift+tab", "f5", "super+left_shift"
+if (event.key.matches(save.key, save.mods)) try document.save();
+try w.print("{f} saves", .{save}); // ctrl+s saves
 ```
 
-`Color.fromText` also gives the place of a mistake. Every value written is read back as
-the same value.
+`Color.fromText` and `Shortcut.fromText` also give the place of a mistake. Every value
+written is read back as the same value.
 
 ## Design
 

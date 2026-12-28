@@ -31,6 +31,7 @@ const framing = @import("framing.zig");
 const iterm = @import("iterm.zig");
 const key = @import("key.zig");
 const key_encode = @import("key/encode.zig");
+const key_shortcut = @import("key/shortcut.zig");
 const mode = @import("mode.zig");
 const mouse_events = @import("mouse.zig");
 const multicursor = @import("multicursor.zig");
@@ -360,6 +361,8 @@ pub const repeatChar = cursor.repeatChar;
 /// Where a text for a colour or a key was refused: what `Color.fromText`
 /// and `Shortcut.fromText` say beside their error.
 pub const TextPlace = texts.TextPlace;
+/// A key with the modifiers to hold, and its text: `ctrl+c`, `shift+tab`.
+pub const Shortcut = key_shortcut.Shortcut;
 
 //=========================================================================
 // Styles and colour, SGR.
@@ -721,6 +724,7 @@ test {
     _ = @import("key.zig");
     _ = @import("key/encode.zig");
     _ = @import("key/event.zig");
+    _ = @import("key/shortcut.zig");
     _ = @import("mode.zig");
     _ = @import("mouse.zig");
     _ = @import("multicursor.zig");
@@ -1138,6 +1142,8 @@ test "the root module re-exports what the README promises" {
     var place: TextPlace = .{};
     try std.testing.expectError(error.UnknownColor, Color.fromText("mauve", &place));
     try std.testing.expectEqualStrings("mauve", place.of("mauve"));
+    const quit: Shortcut = .literal("ctrl+q");
+    try std.testing.expect((KeyEvent{ .key = .{ .char = 'q' }, .mods = .{ .ctrl = true } }).matches(quit.key, quit.mods));
 
     const wide: Rgb16 = .{ .r = 0xffff, .g = 0, .b = 0 };
     const da: DeviceAttributes = .{ .class = 1 };

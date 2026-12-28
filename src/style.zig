@@ -276,7 +276,10 @@ pub const Color = extern struct {
     /// A colour known at compile time, for a default or a constant. Text
     /// `parse` refuses is a compile error that names why.
     pub fn literal(comptime text: []const u8) Color {
-        return comptime parse(text) catch |err| @compileError("not a colour: \"" ++ text ++ "\" (" ++ @errorName(err) ++ ")");
+        return comptime blk: {
+            @setEvalBranchQuota(100_000);
+            break :blk parse(text) catch |err| @compileError("not a colour: \"" ++ text ++ "\" (" ++ @errorName(err) ++ ")");
+        };
     }
 
     /// Writes the colour as `parse` reads it back: `default`, the name of an

@@ -12,6 +12,10 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   `default`, and `{f}` writes the one spelling that is read back as the same colour. `Color.fromText` says where a
   refused text is wrong, in a `TextPlace`; `Color.literal` reads one at compile time; `Color.text_form` and
   `Color.max_text_len` are there for data formats and buffers.
+- `Shortcut`, a `Key` with its `Modifiers`, as text: `ctrl+c`, `shift+tab`, `f5`, `super+left_shift`. Every key and
+  modifier the kitty keyboard protocol names has a name, and what `{f}` writes `Shortcut.parse` reads back as the same
+  value. It has the `fromText`, `literal`, `text_form` and `max_text_len` that `Color` has, and `Shortcut.of` takes one
+  from a `KeyEvent`.
 
 ### Changed
 
