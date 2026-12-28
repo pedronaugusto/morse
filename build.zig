@@ -52,6 +52,28 @@ pub fn dev(b: *std.Build, tools: type) void {
     check_step.dependOn(&tests.step);
     b.getInstallStep().dependOn(check_step);
 
+    // A literal that is no colour or no shortcut does not compile, and says
+    // why.
+    if (test_filter == null or std.mem.find(u8, "literal", test_filter.?) != null) {
+        for (literal_rejections, 0..) |message, case| {
+            const rejection_options = b.addOptions();
+            rejection_options.addOption(usize, "case", case);
+            const rejected = b.addObject(.{
+                .name = b.fmt("literal-rejected-{d}", .{case}),
+                .root_module = b.createModule(.{
+                    .root_source_file = p.path("src/testing/literal_rejected.zig"),
+                    .target = target,
+                    .optimize = optimize,
+                    .imports = &.{.{ .name = "morse", .module = module }},
+                }),
+            });
+            rejected.root_module.addOptions("rejection_options", rejection_options);
+            rejected.expect_errors = .{ .contains = message };
+            test_step.dependOn(&rejected.step);
+            check_step.dependOn(&rejected.step);
+        }
+    }
+
     //=====================================================================
     // Examples
     //
@@ -163,6 +185,12 @@ fn benchImports(b: *std.Build, target: std.Build.ResolvedTarget, optimize: std.l
         .{ .name = "morse", .module = morse },
     }) catch @panic("OOM");
 }
+
+/// What each case of src/testing/literal_rejected.zig is refused with.
+const literal_rejections = [_][]const u8{
+    "not a colour: \"mauve\" (UnknownColor)",
+    "not a shortcut: \"ctl+c\" (UnknownModifier)",
+};
 
 /// Every example, listed rather than globbed: a build graph that scans a
 /// directory is not reproducible from the manifest alone.

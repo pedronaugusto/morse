@@ -11,6 +11,9 @@ pub const layers: []const gantry.rules.Layer = &.{
         "src/seq.zig",
         "src/strings.zig",
         "src/strip.zig",
+        "src/text.zig",
+        "src/metadata.zig",
+        "src/key/shortcut.zig",
     } },
     .{ .name = "sequences", .patterns = &.{
         "src/clipboard.zig",
@@ -19,13 +22,16 @@ pub const layers: []const gantry.rules.Layer = &.{
         "src/iterm.zig",
         "src/mode.zig",
         "src/mouse.zig",
+        "src/notice.zig",
         "src/notify.zig",
         "src/osc.zig",
+        "src/passthrough.zig",
         "src/query.zig",
         "src/sixel.zig",
         "src/status.zig",
         "src/style.zig",
         "src/tcap.zig",
+        "src/typed_clipboard.zig",
     } },
     .{ .name = "protocols", .patterns = &.{
         "src/device.zig",
@@ -49,10 +55,13 @@ pub const layers: []const gantry.rules.Layer = &.{
 
 pub const entries: []const []const u8 = &.{};
 
-pub const modules: []const gantry.NamedModule = &.{};
+pub const modules: []const gantry.NamedModule = &.{
+    .{ .name = "morse", .path = "src/morse.zig", .from = "src/testing/literal_rejected.zig" },
+};
 pub const references: []const gantry.rules.ReferenceRule = &.{
     .{ .name = "named dependencies", .unresolved_only = true, .except_targets = &.{
         "aegis",
+        "rejection_options",
         "shakedown",
         "std",
     } },
@@ -67,19 +76,25 @@ pub const required = [_][]const u8{
     "src/seq.zig",
     "src/strings.zig",
     "src/strip.zig",
+    "src/text.zig",
+    "src/metadata.zig",
+    "src/key/shortcut.zig",
     "src/clipboard.zig",
     "src/cursor.zig",
     "src/graphics.zig",
     "src/iterm.zig",
     "src/mode.zig",
     "src/mouse.zig",
+    "src/notice.zig",
     "src/notify.zig",
     "src/osc.zig",
+    "src/passthrough.zig",
     "src/query.zig",
     "src/sixel.zig",
     "src/status.zig",
     "src/style.zig",
     "src/tcap.zig",
+    "src/typed_clipboard.zig",
     "src/device.zig",
     "src/key/encode.zig",
     "src/multicursor.zig",
