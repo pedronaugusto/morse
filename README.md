@@ -120,7 +120,9 @@ try outside.writer.flush();
 
 A multiplexer keeps the sequences it does not know. `Passthrough` wraps them so that it
 hands them on to the terminal it runs in; tmux does so with `allow-passthrough` on.
-Text and anything else that is no whole sequence is refused.
+Text and anything else that is no whole sequence is refused, and through screen, which
+keeps one byte of each character, so is a sequence that is not all ASCII.
+
 
 ## Design
 

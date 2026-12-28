@@ -74,7 +74,9 @@ second set of them. Its buffer is the caller's and holds one sequence. Nothing g
 until a sequence is whole, and only a whole one does: a control string whose body holds
 no control, or a control sequence. Text, a string cut by an `ESC`, and one the buffer
 does not hold are refused by name. So bytes a stranger chose cannot end the wrapping and
-begin a sequence of their own, and a wrapped string is never left open.
+begin a sequence of their own, and a wrapped string is never left open. Through a screen
+only ASCII passes: in a UTF-8 window it keeps the lowest byte of each codepoint, which for
+some letters is an `ESC`.
 
 The multiplexers are listed from the program outwards, and one inside another is wrapped
 from the terminal inwards. Every layer is a small state over the bytes of the one it

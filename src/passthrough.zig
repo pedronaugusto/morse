@@ -11,7 +11,9 @@
 //! - screen: `DCS sequence ST`, "outputs a string directly to the host
 //!   terminal without interpretation" (screen(1), "Control Sequences"). The
 //!   string ends at the first `ST`, so one inside the sequence is cut in two
-//!   between its bytes, and a string longer than screen keeps is cut too.
+//!   between its bytes, and a string longer than screen keeps is cut too. In
+//!   a UTF-8 window screen keeps one byte of each codepoint, its lowest
+//!   (`StringChar` in its ansi.c), so only ASCII arrives as it was sent.
 //!
 //! What goes through is drawn by the outer terminal where its own cursor is,
 //! and the multiplexer does not know of it. That suits what is no part of the
@@ -32,9 +34,10 @@ const Writer = std.Io.Writer;
 
 /// A program between this one and the terminal that passes sequences on.
 pub const Multiplexer = enum {
-    /// tmux, with `allow-passthrough` on.
+    /// tmux, with `allow-passthrough` on. It then passes on what a visible
+    /// pane sends, and with `all` what any pane does.
     tmux,
-    /// GNU screen.
+    /// GNU screen, which passes ASCII only.
     screen,
 };
 
@@ -53,7 +56,8 @@ pub const Multiplexer = enum {
 /// what is held and does not flush the outer writer.
 ///
 /// Only a whole sequence passes: a control sequence, or a control string
-/// that is terminated and holds no C0 control, DEL or C1 control. For
+/// that is terminated and holds no C0 control, DEL or C1 control, and
+/// through a screen only one of ASCII. For
 /// anything else, text outside a sequence included, the write fails with
 /// `error.WriteFailed`, `refused` says why, and nothing of it has gone out;
 /// the sequences before it have. Every later write fails too.
@@ -78,6 +82,10 @@ pub const Passthrough = struct {
         /// The bytes are no control sequence and no control string, or one
         /// with a control inside that would end it early.
         not_a_sequence,
+        /// The sequence holds a character past ASCII, and one of the
+        /// multiplexers is screen. It would keep one byte of it, and that of
+        /// U+011B is an `ESC`.
+        not_ascii,
         /// The sequence is longer than the buffer, or than `sequence_max`.
         too_long,
         /// `flush` was called in the middle of a sequence.
@@ -202,9 +210,19 @@ pub const Passthrough = struct {
                 .partial => return,
                 .no_sequence => return p.refuse(.not_a_sequence),
             };
+            if (!p.carries(sequence)) return p.refuse(.not_ascii);
             try p.wrap(sequence);
             at += sequence.len;
         }
+    }
+
+    /// Whether every layer passes the bytes of `sequence` on as they are.
+    fn carries(p: *const Passthrough, sequence: []const u8) bool {
+        for (p.layers[0..p.depth]) |layer| {
+            if (layer.multiplexer == .screen) break;
+        } else return true;
+        for (sequence) |b| if (!std.ascii.isAscii(b)) return false;
+        return true;
     }
 
     /// Writes one whole sequence, wrapped for every layer.
@@ -308,6 +326,8 @@ fn passedOn(gpa: std.mem.Allocator, multiplexer: Multiplexer, input: []const u8)
         defer string.deinit(gpa);
         while (true) : (i += 1) {
             try testing.expect(i < input.len);
+            // ansi.c, StringChar: a codepoint is cut to its lowest byte.
+            if (multiplexer == .screen) try testing.expect(input[i] < 0x80);
             if (input[i] != 0x1b) {
                 try string.append(gpa, input[i]);
                 continue;
@@ -428,7 +448,7 @@ test "every sequence arrives whole through every nesting" {
     var sequences: Writer.Allocating = .init(testing.allocator);
     defer sequences.deinit();
     const w = &sequences.writer;
-    try osc.title(w, "caf\u{e9} \u{15b}");
+    try osc.title(w, "a title");
     try w.writeAll("\x1b[?2026$p\x1b[>q");
     try clipboard.clipboardWrite(w, .clipboard, pixels[0..700]);
     try graphics.transmit(w, .{ .image = .{ .id = graphics.ImageId.fromRaw(7) } }, &pixels);
@@ -439,6 +459,23 @@ test "every sequence arrives whole through every nesting" {
 
     var buffer: [4352]u8 = undefined;
     for (nestings) |through| try expectArrives(through, sequences.written(), &buffer);
+    try expectArrives(&.{ .tmux, .tmux }, "\x1b]2;caf\u{e9} \u{15b}\x07", &buffer);
+}
+
+test "text past ASCII is refused where a screen would cut it to its lowest bytes" {
+    // U+011B ends in the byte of an ESC and U+015C in that of a `\`: in
+    // screen's string the title would end and the rest be a clipboard write.
+    const title = "\x1b]2;\u{11b}\u{15c}\u{11b}]52;c;aGk=\x07";
+    for ([_][]const Multiplexer{ &.{.screen}, &.{ .tmux, .screen }, &.{ .screen, .tmux } }) |through| {
+        var out: Writer.Allocating = .init(testing.allocator);
+        defer out.deinit();
+        var buffer: [128]u8 = undefined;
+        var p: Passthrough = .init(&out.writer, through, &buffer);
+        try p.writer.writeAll(title);
+        try testing.expectError(error.WriteFailed, p.writer.flush());
+        try testing.expectEqual(@as(?Passthrough.Refused, .not_ascii), p.refused);
+        try testing.expectEqualStrings("", out.written());
+    }
 }
 
 test "the longest sequence the graphics writers send fits the buffer the documentation names" {
