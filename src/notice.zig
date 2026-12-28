@@ -329,12 +329,14 @@ pub const Report = struct {
     }
 };
 
-/// Reads what the terminal says about a notice. Null for anything else, one
-/// `show` wrote included, except the empty packet that ends it: that one is
-/// spelled as a click is.
+/// Reads what the terminal says about a notice. Null for anything else, a
+/// packet `show` wrote included, except the empty one that ends a notice:
+/// that one is spelled as a click is.
 pub fn parse(bytes: []const u8) ?Report {
     const packet = metadata.Packet.parse(bytes, "99") orelse return null;
     if (packet.value("i")) |id| if (!metadata.isIdentifier(id)) return null;
+    // Only what shows a notice says whether more of it follows.
+    if (packet.value("d") != null) return null;
     const payload = packet.payload();
     const kind: Report.Kind = if (packet.value("p")) |p| kind: {
         if (std.mem.eql(u8, p, "close")) {
@@ -501,7 +503,8 @@ test "a click, a button and a close are read" {
         const report = parse(case.bytes).?;
         try testing.expectEqual(case.kind, report.kind);
         try testing.expectEqualStrings(case.id, report.id());
-        try testing.expect(report.alive().peek() == null);
+        var ids = report.alive();
+        try testing.expect(ids.next() == null);
         try testing.expect(!report.supports(.body));
     }
 }
@@ -536,6 +539,7 @@ test "what is no report is null" {
         "\x1b]99;i=n;2x\x1b\\",
         "\x1b]99;i=n;99999999999\x1b\\",
         "\x1b]99;i=n:p=title;x\x1b\\",
+        "\x1b]99;i=n:c=1:f=YXBw:d=0;\x1b\\",
         "\x1b]99;i=n:p=close;what\x1b\\",
         "\x1b]99;i=a b;\x1b\\",
         "\x1b]99;i=n;",
