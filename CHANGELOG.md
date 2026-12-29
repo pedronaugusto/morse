@@ -6,6 +6,8 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+## [0.11.0] - 2026-12-29
+
 ### Breaking
 
 - **`Reply` has two members more**, `notice` and `typed_clipboard`, and so has its tag, `std.meta.Tag(Reply)`; it is
@@ -40,6 +42,7 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 ### Changed
 
 - Requires Zig 0.17.1 (`minimum_zig_version`).
+- Pins aegis 0.7.0.
 
 ## [0.10.0] - 2026-12-25
 
@@ -1026,7 +1029,8 @@ First release. Requires Zig 0.16.0.
   1016 reports, `Button` and `MouseEvent`, and `toCells` for converting a
   pixel report to cells.
 
-[Unreleased]: https://github.com/pedronaugusto/morse/compare/v0.9.1...HEAD
+[Unreleased]: https://github.com/pedronaugusto/morse/compare/v0.11.0...HEAD
+[0.11.0]: https://github.com/pedronaugusto/morse/compare/v0.10.0...v0.11.0
 [0.9.1]: https://github.com/pedronaugusto/morse/compare/v0.9.0...v0.9.1
 [0.9.0]: https://github.com/pedronaugusto/morse/compare/v0.8.6...v0.9.0
 [0.8.6]: https://github.com/pedronaugusto/morse/compare/v0.8.5...v0.8.6
