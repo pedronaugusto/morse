@@ -346,13 +346,16 @@ fn capabilityQuestion(reply: tcap.CapabilityReply) ?Probe.Question {
     var it = reply.iterator();
     var count = false;
     while (it.next()) |capability| {
-        var name: [8]u8 = undefined;
-        // glint-ignore: Z026 -- a name that does not decode into 8 bytes is none of the questions asked
-        const n = capability.decodeName(&name) catch continue;
-        if (std.mem.eql(u8, n, "Tc") or std.mem.eql(u8, n, "RGB")) return .truecolor;
-        if (std.mem.eql(u8, n, "Co")) count = true;
+        if (isNamed(capability, "Tc") or isNamed(capability, "RGB")) return .truecolor;
+        if (isNamed(capability, "Co")) count = true;
     }
     return if (count) .color_count else null;
+}
+
+/// Whether `capability` is the one called `name`: its name comes in hex, in
+/// either case and of any length.
+fn isNamed(capability: tcap.Capability, comptime name: []const u8) bool {
+    return std.ascii.eqlIgnoreCase(capability.name, &std.fmt.bytesToHex(name[0..name.len].*, .lower));
 }
 
 /// Whether `reply` is a colour report about `target`.

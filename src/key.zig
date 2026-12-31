@@ -4320,7 +4320,7 @@ fn keyCorpus(comptime visit: anytype, context: anytype) !void {
     var buffer: [96]u8 = undefined;
     const Print = struct {
         fn go(comptime fmt: []const u8, b: []u8, args: anytype) []const u8 {
-            return std.mem.print(b, fmt, args) catch unreachable; // glint-ignore: Z026 -- the corpus uses a 96-byte buffer for bounded numeric key sequences
+            return std.mem.print(b, fmt, args) catch aegis.assert.never("96 bytes hold every sequence of the corpus");
         }
     };
 

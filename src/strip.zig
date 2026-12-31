@@ -68,7 +68,7 @@ pub const Stripper = struct {
             var joined: [4]u8 = undefined;
             const held = s.held[0..s.held_len];
             @memcpy(joined[0..held.len], held);
-            const need = std.unicode.utf8ByteSequenceLength(held[0]) catch unreachable; // glint-ignore: Z026 -- held is written only from a prefix accepted by utf8.codepoint
+            const need = std.unicode.utf8ByteSequenceLength(held[0]) catch aegis.assert.never("only the start of a codepoint is held");
             aegis.assert.invariant(held.len < need, "held.len < need");
             const take = @min(need - held.len, bytes.len);
             @memcpy(joined[held.len..][0..take], bytes[0..take]);
@@ -283,8 +283,8 @@ pub fn strip(out: []u8, text: []const u8) StripError![]u8 {
     if (out.len < text.len) return error.NoSpaceLeft;
     var into: InPlace = .{ .out = out };
     var s: Stripper = .{};
-    s.feed(&into.writer, text) catch unreachable; // glint-ignore: Z026 -- stripping only removes bytes and out is at least text.len bytes
-    s.finish(&into.writer) catch unreachable; // glint-ignore: Z026 -- the retained prefix is part of text and stripping cannot expand it
+    s.feed(&into.writer, text) catch aegis.assert.never("out is as long as text, and stripping only takes away");
+    s.finish(&into.writer) catch aegis.assert.never("what was held is a part of text, and out has its room");
     aegis.assert.invariant(into.end <= text.len, "into.end <= text.len");
     return out[0..into.end];
 }

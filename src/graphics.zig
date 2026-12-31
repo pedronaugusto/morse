@@ -49,7 +49,7 @@ pub const Gap = aegis.units.Duration(.millisecond, i32);
 /// A placeholder underline colour can carry only 24 placement bits.
 pub const PlaceholderPlacement = aegis.int.Ranged(u32, 0, 0xffffff);
 /// The placeholder without an underline colour, which the protocol leaves unwritten.
-const no_placement = PlaceholderPlacement.init(0) catch unreachable; // glint-ignore: Z026 -- zero is inside the range
+const no_placement: PlaceholderPlacement = .literal(0);
 const base64 = @import("base64.zig");
 const seq = @import("seq.zig");
 
@@ -855,7 +855,7 @@ pub const Placeholder = struct {
     /// The placement, carried in the underline colour. Zero writes no
     /// underline colour, and the terminal picks any virtual placement of the
     /// image. Construction rejects values above the colour's 24-bit range.
-    placement: PlaceholderPlacement = PlaceholderPlacement.init(0) catch unreachable, // glint-ignore: Z026 -- zero is in the comptime range.
+    placement: PlaceholderPlacement = .literal(0),
     /// Which row of the grid, counting from zero.
     row: u16,
     /// How many cells wide the row is, counting from column zero.
@@ -936,9 +936,8 @@ pub fn placeholderCell(w: *Writer, row: u16, col: u16, id_top: u8) PlaceholderEr
 
 /// Writes one codepoint as UTF-8.
 fn writeCodepoint(w: *Writer, cp: u21) Writer.Error!void {
-    aegis.assert.invariant(std.unicode.utf8ValidCodepoint(cp), "std.unicode.utf8ValidCodepoint(cp)");
     var buffer: [4]u8 = undefined;
-    const len = std.unicode.utf8Encode(cp, &buffer) catch unreachable; // glint-ignore: Z026 -- all callers pass the scalar placeholder or entries of the validated diacritic table
+    const len = std.unicode.utf8Encode(cp, &buffer) catch aegis.assert.never("the placeholder and the diacritics have a UTF-8 form");
     try w.writeAll(buffer[0..len]);
 }
 

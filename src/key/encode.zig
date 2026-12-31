@@ -36,6 +36,7 @@
 //! state it is given, and keeps nothing between calls.
 
 const std = @import("std");
+const aegis = @import("aegis");
 const utf8 = @import("../utf8.zig");
 const key_types = @import("event.zig");
 const mode = @import("../mode.zig");
@@ -84,7 +85,8 @@ pub const KeyEncoding = struct {
 /// The text the event carries is what the key typed and is written as it
 /// stands. A `.char` key with no text and no modifier types its own
 /// codepoint; with shift and no text it types `shifted`, or the capital of
-/// an ASCII letter.
+/// an ASCII letter. A codepoint with no UTF-8 form, half of a surrogate pair,
+/// types nothing.
 pub fn encodeKey(w: *Writer, ev: KeyEvent, enc: KeyEncoding) Writer.Error!void {
     return spellKey(w, ev, enc);
 }
@@ -250,7 +252,7 @@ fn kittyChar(w: anytype, ev: KeyEvent, cp: u21, enc: KeyEncoding) !void {
 
     if (!actions and !alternates and text == null) {
         if (mods == 0) {
-            if (!all) return writeCodepoint(w, cp);
+            if (!all) return typeCodepoint(w, cp, false);
             return serialize(w, .{ .key = cp, .mods = 0, .actions = false, .kind = ev.kind, .text = null }, 'u');
         }
         if (!flags.disambiguate_escape_codes and !all) {
@@ -640,11 +642,14 @@ fn keypad(w: anytype, param: u16, any: bool, final: u8) !void {
     try w.writeByte(final);
 }
 
-/// Writes `cp` as UTF-8.
-fn writeCodepoint(w: anytype, cp: u21) !void {
+/// Writes what the key of `cp` types, its UTF-8, behind an `ESC` with alt. A
+/// number that is no character, half of a surrogate pair or one past Unicode,
+/// types nothing, and alt with it nothing either: a lone `ESC` is the escape key.
+fn typeCodepoint(w: anytype, cp: u21, alt: bool) !void {
+    if (!std.unicode.utf8ValidCodepoint(cp)) return;
     var buffer: [4]u8 = undefined;
-    // glint-ignore: Z026 -- a surrogate has no UTF-8 form, so a key holding one writes no text
-    const n = std.unicode.utf8Encode(cp, &buffer) catch return;
+    const n = std.unicode.utf8Encode(cp, &buffer) catch aegis.assert.never("a character has a UTF-8 form");
+    if (alt) try w.writeByte(seq.esc);
     try w.writeAll(buffer[0..n]);
 }
 
@@ -697,9 +702,9 @@ fn legacyChar(w: anytype, ev: KeyEvent, cp: u21, mods: Modifiers, enc: KeyEncodi
         return w.writeByte('u');
     }
 
+    if (text.len == 0) return typeCodepoint(w, typed, mods.alt);
     if (mods.alt) try w.writeByte(seq.esc);
-    if (text.len != 0) return w.writeAll(text);
-    return writeCodepoint(w, typed);
+    return w.writeAll(text);
 }
 
 /// The C0 byte control with a key sends, or null when control with that
@@ -776,6 +781,15 @@ fn kittyFlags(bits: u5) KeyEncoding {
 const shift_held: Modifiers = .{ .shift = true };
 const alt_held: Modifiers = .{ .alt = true };
 const ctrl_held: Modifiers = .{ .ctrl = true };
+
+test "a key whose number is no character types nothing, and alt with it is no escape key" {
+    for ([_]u21{ 0xd83d, 0xdc00, 0x110000 }) |cp| {
+        for ([_]KeyEncoding{ .{}, kittyFlags(0b10) }) |enc| try expectKey("", charKey(cp, .{}), enc);
+        try expectKey("", charKey(cp, alt_held), .{});
+    }
+    // Its text, where it has one, is what it typed.
+    try expectKey("\x1ba", texted(0xd83d, alt_held, "a"), .{});
+}
 
 // Kitty's own expectations for its flags, from kitty_tests/keys.py.
 

@@ -6,6 +6,11 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Fixed
+
+- `encodeKey` writes nothing for alt with a `Key.char` that is no character, half of a surrogate pair or a number past
+  Unicode. It wrote a lone `ESC`, which a program reads as the escape key.
+
 ## [0.11.0] - 2026-12-29
 
 ### Breaking

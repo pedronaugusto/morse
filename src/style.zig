@@ -2409,7 +2409,7 @@ const oracle = struct {
     fn diff(w: *Writer, from: Style, to: Style) Writer.Error!void {
         var scratch: [max_sequence]u8 = undefined;
         var delta: Writer.Discarding = .init(&scratch);
-        const turned_off = writeSgr(&delta.writer, from, to, false) catch unreachable; // glint-ignore: Z026 -- Discarding accepts and counts every byte without a failing drain
+        const turned_off = writeSgr(&delta.writer, from, to, false) catch aegis.assert.never("a discarding writer takes every byte");
         const difference = delta.fullCount();
         aegis.assert.invariant(difference <= max_sequence, "difference <= max_sequence");
         if (difference == 0) return;
@@ -2418,7 +2418,7 @@ const oracle = struct {
             return;
         }
         var whole: Writer.Discarding = .init(&scratch);
-        _ = writeSgr(&whole.writer, from, to, true) catch unreachable; // glint-ignore: Z026 -- Discarding accepts and counts every byte without a failing drain
+        _ = writeSgr(&whole.writer, from, to, true) catch aegis.assert.never("a discarding writer takes every byte");
         aegis.assert.invariant(whole.fullCount() <= max_sequence, "whole.fullCount() <= max_sequence");
         _ = try writeSgr(w, from, to, whole.fullCount() < difference);
     }
