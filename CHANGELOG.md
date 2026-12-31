@@ -6,6 +6,8 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+## [0.12.0] - 2026-12-31
+
 ### Breaking
 
 - `Reply` has one member more, `Reply.program_status`, and so has its tag; `Probe.Question` has
@@ -18,6 +20,10 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   `program_status.clear` takes reports back, and `program_status.query` asks for the protocol. The answer is
   `Reply.program_status`, or is read with `program_status.parse`, and `Probe.program_status` asks for it among the
   startup questions.
+
+### Changed
+
+- Developed on preflight 0.28.0.
 
 ### Fixed
 
@@ -1047,7 +1053,8 @@ First release. Requires Zig 0.16.0.
   1016 reports, `Button` and `MouseEvent`, and `toCells` for converting a
   pixel report to cells.
 
-[Unreleased]: https://github.com/pedronaugusto/morse/compare/v0.11.0...HEAD
+[Unreleased]: https://github.com/pedronaugusto/morse/compare/v0.12.0...HEAD
+[0.12.0]: https://github.com/pedronaugusto/morse/compare/v0.11.0...v0.12.0
 [0.11.0]: https://github.com/pedronaugusto/morse/compare/v0.10.0...v0.11.0
 [0.9.1]: https://github.com/pedronaugusto/morse/compare/v0.9.0...v0.9.1
 [0.9.0]: https://github.com/pedronaugusto/morse/compare/v0.8.6...v0.9.0
