@@ -107,6 +107,18 @@ The clipboard's data arrives in packets that may cut one base64 stream anywhere,
 each packet: `typed_clipboard.Decoder` reads both, keeping under three bytes between
 packets.
 
+## What a program is doing
+
+OSC 7501 keeps a state where OSC 9;4 keeps a number and a notice is over once shown, so
+it is a namespace of its own, `program_status`, and `progress` stays for the terminals
+that know only that. A state carries what belongs to it: a percentage only at work or
+held up, a need only held up, since a terminal ignores either elsewhere.
+
+A terminal drops a whole report for one mistake in it, silently. So all of it is checked
+before a byte goes out, limits included, and a text that is too long is refused, not cut:
+what to leave out of a message is the program's to say. The answer to the query is read
+into two sets, and borrows nothing.
+
 ## Invariants
 
 - `KeyParser` owns no memory: `start <= end <= buffer.len`, the buffer meets

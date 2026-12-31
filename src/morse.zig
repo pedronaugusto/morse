@@ -159,6 +159,9 @@ pub const notify9 = notifications.notify9;
 /// Notices with buttons that the terminal reports back on and that can be
 /// replaced and taken back: kitty's protocol, OSC 99.
 pub const notice = @import("notice.zig");
+/// What the program is doing, which the terminal keeps: that it works, has
+/// finished or waits for the user (OSC 7501).
+pub const program_status = @import("program_status.zig");
 
 //=========================================================================
 // Modes.
@@ -790,6 +793,7 @@ test {
     _ = @import("mouse.zig");
     _ = @import("multicursor.zig");
     _ = @import("notice.zig");
+    _ = @import("program_status.zig");
     _ = @import("notify.zig");
     _ = @import("osc.zig");
     _ = @import("passthrough.zig");
@@ -904,6 +908,10 @@ test "the root module re-exports what the README promises" {
     try typed_clipboard.request(w, &.{"text/plain"}, .{});
     try typed_clipboard.requestTypes(w, .{});
     try std.testing.expect(typed_clipboard.parse("\x1b]5522;type=write:status=DONE\x07").?.status == .done);
+    try program_status.report(w, .{ .state = .{ .working = 40 }, .id = "build", .message = "m" });
+    try program_status.clear(w, null);
+    try program_status.query(w);
+    try std.testing.expect(program_status.parse("\x1b]7501;?\x07").?.states.contains(.done));
     try notice.show(w, .{ .id = "n", .title = "t" });
     try notice.close(w, "n");
     try notice.queryAlive(w, "q");

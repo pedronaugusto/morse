@@ -85,6 +85,22 @@ The terminal answers on the input stream, and `KeyParser` hands it over as a `Re
 
 A later notice with the same `id` replaces it, and `notice.close` takes it back.
 
+### What the program is doing
+
+```zig
+try morse.program_status.report(w, .{ .state = .{ .working = 40 }, .app = "deploy", .message = "Pushing the image" });
+try morse.program_status.report(w, .{
+    .state = .{ .blocked = .{ .need = .permission } },
+    .app = "deploy",
+    .message = "Deploy to production?",
+});
+```
+
+A terminal that knows OSC 7501 keeps the last report, and shows on a tab or in a list of
+sessions which program works, waits for the user or has finished. Each report replaces
+the one before it whole; one with an `id` is about a piece of the work, `deploy/eu-west`.
+`Probe` asks for it, and the answer is `Reply.program_status`.
+
 ### The clipboard by type
 
 ```zig

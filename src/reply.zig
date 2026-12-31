@@ -29,6 +29,7 @@ const framing = @import("framing.zig");
 const mode = @import("mode.zig");
 const multicursor = @import("multicursor.zig");
 const notices = @import("notice.zig");
+const program_statuses = @import("program_status.zig");
 const query = @import("query.zig");
 const sixels = @import("sixel.zig");
 const tcap = @import("tcap.zig");
@@ -84,6 +85,8 @@ pub const Reply = union(enum) {
     /// One packet of what the terminal answers about the clipboard by type,
     /// or announces of a paste (OSC 5522). Borrowed.
     typed_clipboard: typed_clipboards.Report,
+    /// Which states and needs of a program the terminal keeps (OSC 7501).
+    program_status: program_statuses.Support,
 
     /// Bytes needed to keep this reply independently of its input buffer.
     pub fn copySize(reply: Reply) framing.ByteCount {
@@ -150,6 +153,7 @@ pub const Reply = union(enum) {
         if (clipboard.parseClipboardReply(bytes)) |r| return .{ .clipboard = r };
         if (notices.parse(bytes)) |r| return .{ .notice = r };
         if (typed_clipboards.parse(bytes)) |r| return .{ .typed_clipboard = r };
+        if (program_statuses.parse(bytes)) |r| return .{ .program_status = r };
         // Before the support reply, which `CSI > 100 SP q` is spelled like.
         if (multicursor.parseExtraCursors(bytes)) |r| return .{ .extra_cursors = r };
         if (multicursor.parseExtraCursorSupport(bytes)) |r| return .{ .extra_cursor_support = r };
@@ -179,6 +183,7 @@ test "every answer this package asks for reads as the one reply it is" {
         .{ .bytes = "\x1b]52;c;aGk=\x07", .tag = .clipboard },
         .{ .bytes = "\x1b]52;;aGk=\x07", .tag = .clipboard },
         .{ .bytes = "\x1b]99;i=n;2\x1b\\", .tag = .notice },
+        .{ .bytes = "\x1b]7501;?:kinds=auth\x1b\\", .tag = .program_status },
         .{ .bytes = "\x1b]99;i=n:p=close;\x1b\\", .tag = .notice },
         .{ .bytes = "\x1b]5522;type=read:status=DONE\x1b\\", .tag = .typed_clipboard },
         .{ .bytes = "\x1b[>1;2;3;29;30;40;100;101 q", .tag = .extra_cursor_support },
@@ -247,7 +252,7 @@ test "Reply.copy keeps every borrowed arm after its source is overwritten" {
 
 test "fuzz reading a reply: any sequence is one reply or none, and what it borrows lies inside it" {
     const fuzz = @import("shakedown");
-    const examples = [_][]const u8{ "\x1b[?2026;2$y", "\x1b[>1;4000;29c", "\x1bP>|ghostty 1.3\x1b\\", "\x1b]4;1;rgb:f3/8b/a8\x1b\\", "\x1b_Gi=7;EBADPNG:bad\x1b\\", "\x1b]52;c;aGk=\x07", "\x1b]99;i=n;2\x1b\\", "\x1b]5522;type=read:status=DATA:mime=YS9i;aGk=\x1b\\" };
+    const examples = [_][]const u8{ "\x1b[?2026;2$y", "\x1b[>1;4000;29c", "\x1bP>|ghostty 1.3\x1b\\", "\x1b]4;1;rgb:f3/8b/a8\x1b\\", "\x1b_Gi=7;EBADPNG:bad\x1b\\", "\x1b]52;c;aGk=\x07", "\x1b]99;i=n;2\x1b\\", "\x1b]5522;type=read:status=DATA:mime=YS9i;aGk=\x1b\\", "\x1b]7501;?:states=idle,working\x1b\\" };
     const property = struct {
         fn holds(bytes: []const u8) !void {
             const reply = Reply.parse(bytes) orelse return;

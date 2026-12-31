@@ -26,6 +26,7 @@ pub const layers: []const gantry.rules.Layer = &.{
         "src/notify.zig",
         "src/osc.zig",
         "src/passthrough.zig",
+        "src/program_status.zig",
         "src/query.zig",
         "src/sixel.zig",
         "src/status.zig",

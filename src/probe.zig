@@ -39,6 +39,7 @@ const graphics = @import("graphics.zig");
 const key = @import("key.zig");
 const mode = @import("mode.zig");
 const multicursor = @import("multicursor.zig");
+const program_status = @import("program_status.zig");
 const query = @import("query.zig");
 const sixels = @import("sixel.zig");
 const tcap = @import("tcap.zig");
@@ -69,6 +70,9 @@ pub const Probe = struct {
         cursor_color,
         /// Whether the palette is light or dark (`CSI ? 996 n`).
         color_scheme,
+        /// Whether the terminal keeps what a program says it is doing
+        /// (OSC 7501).
+        program_status,
         /// Whether synchronised output is implemented (mode 2026).
         sync_output,
         /// Whether text is measured by grapheme cluster (mode 2027).
@@ -121,6 +125,8 @@ pub const Probe = struct {
     cursor_color: bool = true,
     /// Ask which way round the palette is.
     color_scheme: bool = true,
+    /// Ask whether the terminal keeps what a program says it is doing.
+    program_status: bool = true,
     /// Ask whether synchronised output is implemented.
     sync_output: bool = true,
     /// Ask whether the terminal measures by grapheme cluster.
@@ -180,6 +186,7 @@ pub const Probe = struct {
         if (p.background_color) try device.queryColor(w, .background);
         if (p.cursor_color) try device.queryColor(w, .cursor);
         if (p.color_scheme) try query.queryColorScheme(w);
+        if (p.program_status) try program_status.query(w);
 
         if (p.sync_output) try query.queryMode(w, mode.syncOutput.number);
         if (p.unicode_core) try query.queryMode(w, mode.unicodeCore.number);
@@ -218,6 +225,7 @@ pub const Probe = struct {
             .background_color => p.background_color,
             .cursor_color => p.cursor_color,
             .color_scheme => p.color_scheme,
+            .program_status => p.program_status,
             .sync_output => p.sync_output,
             .unicode_core => p.unicode_core,
             .in_band_resize => p.in_band_resize,
@@ -261,6 +269,7 @@ pub fn matches(reply: []const u8, question: Probe.Question) bool {
         .background_color => colorReplyFor(reply, .background),
         .cursor_color => colorReplyFor(reply, .cursor),
         .color_scheme => query.parseColorSchemeReply(reply) != null,
+        .program_status => program_status.parse(reply) != null,
         .sync_output => modeReplyFor(reply, mode.syncOutput.number),
         .unicode_core => modeReplyFor(reply, mode.unicodeCore.number),
         .in_band_resize => modeReplyFor(reply, mode.inBandResize.number),
@@ -316,6 +325,7 @@ pub fn answered(event: key.Event) ?Probe.Question {
                 .sixel_cursor_right
             else
                 null,
+            .program_status => .program_status,
             .kitty_keyboard => .kitty_keyboard,
             .modify_keys => |m| if (m.resource == .other_keys) .modify_other_keys else null,
             .graphics => .graphics,
@@ -394,11 +404,12 @@ test "a whole probe is one write, with DA1 last" {
     const bytes = out.written();
 
     // Pinned exactly, because the point of the thing is that it is one
-    // write of a known size rather than twenty-three round trips.
+    // write of a known size rather than twenty-four round trips.
     try std.testing.expectEqualStrings(
         "\x1b[6n" ++
             "\x1b]10;?\x1b\\\x1b]11;?\x1b\\\x1b]12;?\x1b\\" ++
             "\x1b[?996n" ++
+            "\x1b]7501;?\x1b\\" ++
             "\x1b[?2026$p\x1b[?2027$p\x1b[?2048$p\x1b[?1016$p\x1b[?8452$p" ++
             "\x1b[?u" ++
             "\x1b[?4m" ++
@@ -413,8 +424,8 @@ test "a whole probe is one write, with DA1 last" {
             "\x1b[c",
         bytes,
     );
-    try std.testing.expectEqual(@as(usize, 197), bytes.len);
-    try std.testing.expectEqual(@as(usize, 23), every_question.len);
+    try std.testing.expectEqual(@as(usize, 207), bytes.len);
+    try std.testing.expectEqual(@as(usize, 24), every_question.len);
 
     // DA1 is last in the write, though a multiplexer need not reply in order.
     try std.testing.expect(std.mem.endsWith(u8, bytes, "\x1b[c"));
@@ -458,6 +469,7 @@ fn writeOne(w: *Writer, question: Probe.Question, graphics_id: graphics.QueryIma
         .background_color => try device.queryColor(w, .background),
         .cursor_color => try device.queryColor(w, .cursor),
         .color_scheme => try query.queryColorScheme(w),
+        .program_status => try program_status.query(w),
         .sync_output => try query.queryMode(w, mode.syncOutput.number),
         .unicode_core => try query.queryMode(w, mode.unicodeCore.number),
         .in_band_resize => try query.queryMode(w, mode.inBandResize.number),
@@ -493,6 +505,7 @@ test "a probe that asks nothing still asks for the device attributes" {
         .background_color = false,
         .cursor_color = false,
         .color_scheme = false,
+        .program_status = false,
         .sync_output = false,
         .unicode_core = false,
         .in_band_resize = false,
@@ -546,6 +559,7 @@ test "matches routes every answer to the question that asked it" {
         .{ .reply = "\x1b]11;rgb:1c1c/1c1c/1c1c\x1b\\", .question = .background_color },
         .{ .reply = "\x1b]12;rgb:0000/ffff/0000\x1b\\", .question = .cursor_color },
         .{ .reply = "\x1b[?997;1n", .question = .color_scheme },
+        .{ .reply = "\x1b]7501;?:states=idle,working\x1b\\", .question = .program_status },
         .{ .reply = "\x1b[?2026;1$y", .question = .sync_output },
         .{ .reply = "\x1b[?2027;4$y", .question = .unicode_core },
         .{ .reply = "\x1b[?2048;2$y", .question = .in_band_resize },
@@ -657,6 +671,7 @@ test "the question an event answers is the question its bytes match" {
         "\x1b[?1049;1$y",           "\x1b[4;480;720t",                "\x1b[?8452;1$y",
         "\x1b[?1;0;16S",            "\x1b[?2;3;0S",                   "\x1bP1+r436f=323536\x1b\\",
         "\x1bP0+r436f\x1b\\",       "\x1bP1+r436f=323536;5463\x1b\\", "\x1b[>100 q",
+        "\x1b]7501;?\x1b\\",
     };
     for (samples) |bytes| {
         var storage: [128]u8 = undefined;

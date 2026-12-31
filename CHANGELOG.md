@@ -6,6 +6,19 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Breaking
+
+- `Reply` has one member more, `Reply.program_status`, and so has its tag; `Probe.Question` has
+  `Probe.Question.program_status`. A `switch` over either needs a prong for it or an `else`.
+
+### Added
+
+- `program_status`, the Program Status Protocol (OSC 7501): `program_status.report` says that the program, or a piece of
+  its work, is idle, working, done, blocked or failed, with a name, a label, a message and how far along it is;
+  `program_status.clear` takes reports back, and `program_status.query` asks for the protocol. The answer is
+  `Reply.program_status`, or is read with `program_status.parse`, and `Probe.program_status` asks for it among the
+  startup questions.
+
 ### Fixed
 
 - `encodeKey` writes nothing for alt with a `Key.char` that is no character, half of a surrogate pair or a number past
